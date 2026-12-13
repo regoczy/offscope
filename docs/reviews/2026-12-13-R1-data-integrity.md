@@ -18,9 +18,9 @@
    test runs. That is F6, not a broken checkout.
 3. For every finding: fix it with a regression test, or record under its **Fix pass** line why it
    is not fixed – *rejected* (with the reason) or *deferred* (with the id of the `TODO.yaml` entry).
-4. Findings marked **needs the user's decision** change behaviour that the plan or the spec
-   defines. Each names a recommended option; if the user has not edited the finding, take the
-   recommendation and record it in the spec's decisions table.
+4. F3, F4 and F20 change behaviour that the plan or the spec defines. The user decided all three
+   on 2026-12-13: option (a) in each case. Implement that option and record it in the spec's
+   decisions table; the other options are kept below for the record only.
 5. Two findings are already entries of this repository's `TODO.yaml`: F11 is TODO-2 and F14 is
    TODO-3. Fixing them means `node dist/offscope.mjs resolve TODO-2 TODO-3` in the same change.
 6. Every behaviour change needs its line in `docs/spec.md`; a new diagnostic code needs a row in
@@ -214,7 +214,8 @@ inside `files` and inside a block `blocked_by`; `resolve` of the last entry foll
 
 ### F3 – `logged-future` fails valid entries across time zones
 
-- **Severity:** medium – **needs the user's decision** (the rule comes from plan §5 rule 7)
+- **Severity:** medium – **decided by the user (2026-12-13): option (a)**; the rule comes from
+  plan §5 rule 7
 - **Where:** `src/core/validate.ts:440`; "today" from `src/commands/check.ts:36` and
   `src/commands/write.ts:51` via `src/core/dates.ts:18`
 - **Established:** reproduced
@@ -238,9 +239,10 @@ that exists anywhere at that instant – the UTC date of now + 14 hours. A typo 
 is still caught; a real entry never fails. (b) Make `logged-future` a warning. (c) Keep it and
 document the limitation.
 
-**Recommended:** (a). The command computes the bound from `ctx.now` and passes it into the core
-next to `today`, so the core stays pure; the message says "after today's date anywhere
-(2026-12-14)". Spec rule 7 and the diagnostics table change; add a decisions-table line.
+**Decision:** (a), accepted by the user. The command computes the bound from `ctx.now` and
+passes it into the core next to `today`, so the core stays pure; the message says "after today's
+date anywhere (2026-12-14)". Spec rule 7 and the diagnostics table change; add a decisions-table
+line.
 Regression tests: an entry dated tomorrow relative to `today` but not after the bound passes; one
 day later fails; an integration test that runs `add` and `check` with different `TZ` values.
 
@@ -250,8 +252,8 @@ day later fails; an integration test that runs `add` and `check` with different 
 
 ### F4 – `--base <ref>` reports false errors when the ref is ahead of the checked-out commit
 
-- **Severity:** medium – **needs the user's decision** (plan §5 rule 9: "CI can pass the target
-  branch")
+- **Severity:** medium – **decided by the user (2026-12-13): option (a)**; the rule comes from
+  plan §5 rule 9 ("CI can pass the target branch")
 - **Where:** `src/io/git.ts:54-66` (the base is the tip of the ref), `src/core/baseline.ts:43`
   and `src/core/baseline.ts:58`
 - **Established:** reproduced
@@ -277,9 +279,10 @@ file there; no merge base (unrelated histories, a shallow clone that lacks it) i
 error as an unresolvable ref, with the same "fetch more history" hint. (b) Keep the tip and
 document that `--base` must name an ancestor of the checked-out commit.
 
-**Recommended:** (a). `--json` should report the commit that was used. The default (`HEAD`) is
-unchanged. Regression test: the scenario above in a temporary repository passes; a lowered
-`next_id` on the feature branch itself still fails; a ref without a merge base is exit 2.
+**Decision:** (a), accepted by the user. `--json` should report the commit that was used. The
+default (`HEAD`) is unchanged. Regression test: the scenario above in a temporary repository
+passes; a lowered `next_id` on the feature branch itself still fails; a ref without a merge base
+is exit 2.
 
 **Fix pass:** open
 
@@ -635,7 +638,7 @@ as tests.
 
 ### F20 – Plain scalars that YAML 1.1 readers do not read as text
 
-- **Severity:** low – **needs the user's decision** (format interoperability)
+- **Severity:** low – **decided by the user (2026-12-13): option (a)**; format interoperability
 - **Where:** `src/write/serialize.ts:38` (the document is created with the 1.2 core schema only)
 - **Established:** reproduced (the output), confirmed by reading (the consequence)
 
@@ -648,8 +651,9 @@ tools of a consumer repository may read the log.
 library has a compatibility option for stringifying – verify it in its documentation); (b) leave
 it and state in the spec that readers must use the YAML 1.2 core schema.
 
-**Recommended:** (a); it costs a pair of quotes in rare titles. `logged` stays a plain date by
-the format's design – mention in the spec that 1.1 readers see a date object there.
+**Decision:** (a), accepted by the user; it costs a pair of quotes in rare titles. `logged` stays
+a plain date by the format's design – mention in the spec that 1.1 readers see a date object
+there.
 
 **Fix pass:** open
 
