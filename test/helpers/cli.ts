@@ -9,14 +9,15 @@ export interface CliResult {
   stderr: string;
 }
 
-/** Runs the built CLI in `cwd`. */
+/** Runs the built CLI in `cwd`; `input` is piped to its standard input (closed when absent). */
 export function runCli(
   args: string[],
   cwd: string,
   env: NodeJS.ProcessEnv = {},
+  input = '',
 ): Promise<CliResult> {
   return new Promise((resolve) => {
-    execFile(
+    const child = execFile(
       process.execPath,
       [CLI, ...args],
       { cwd, env: { ...process.env, ...env }, windowsHide: true },
@@ -25,5 +26,6 @@ export function runCli(
         resolve({ code, stdout, stderr });
       },
     );
+    child.stdin?.end(input);
   });
 }

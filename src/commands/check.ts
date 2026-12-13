@@ -4,6 +4,7 @@ import { checkLog } from '../core/check';
 import type { BaseInput, CheckResult } from '../core/check';
 import { localDate } from '../core/dates';
 import { subjectOf } from '../core/diagnostics';
+import type { Diagnostic } from '../core/diagnostics';
 import type { EntryCounts } from '../core/validate';
 import { exactCaseExists } from '../io/discover';
 import { UsageError } from '../io/errors';
@@ -59,7 +60,7 @@ function toJson(file: string, result: CheckResult, failed: boolean, strict: bool
   };
 }
 
-function plural(n: number, word: string): string {
+export function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? '' : 's'}`;
 }
 
@@ -69,6 +70,16 @@ function describeCounts(counts: EntryCounts | null): string {
   return ` - ${counts.open + counts.blocked} open${blocked}, ${counts.wontfix} wontfix`;
 }
 
+/**
+ * A diagnostic as two lines of human output: `<file>:<line>: <severity> <subject>: <message>
+ * [code]`, then the remedy. `subject` false leaves the subject out.
+ */
+export function formatDiagnostic(file: string, d: Diagnostic, subject = true): string {
+  const location = d.line === null ? file : `${file}:${d.line}`;
+  const name = subject ? subjectOf(d) : null;
+  return `${location}: ${d.severity}${name ? ` ${name}` : ''}: ${d.message} [${d.code}]\n  ${d.remedy}\n`;
+}
+
 function report(
   ctx: CommandContext,
   file: string,
@@ -76,13 +87,7 @@ function report(
   failed: boolean,
   strict: boolean,
 ) {
-  for (const d of result.diagnostics) {
-    const location = d.line === null ? file : `${file}:${d.line}`;
-    const subject = subjectOf(d);
-    ctx.err(
-      `${location}: ${d.severity}${subject ? ` ${subject}` : ''}: ${d.message} [${d.code}]\n  ${d.remedy}\n`,
-    );
-  }
+  for (const d of result.diagnostics) ctx.err(formatDiagnostic(file, d));
   const problems = [
     result.errors > 0 ? plural(result.errors, 'error') : null,
     result.warnings > 0 ? plural(result.warnings, 'warning') : null,

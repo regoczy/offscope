@@ -413,7 +413,7 @@ merge `check` reports the duplicate, and one entry is renumbered by hand.
 | Step | Title | Kind | Depends on | Done |
 |---|---|---|---|---|
 | S1 | Scaffold, spec, `check`, `init`, CI | build | – | ☑ |
-| S2 | Write path: `add`, `resolve` | build | S1 | ☐ |
+| S2 | Write path: `add`, `resolve` | build | S1 | ☑ |
 | R1 | Review: data integrity (S1–S2) | review | S2 | ☐ |
 | R1-fix | Fix pass for R1 | fix | R1 | ☐ |
 | S3 | Read path: `list`, `related`, Markdown, JSON Schema | build | R1-fix | ☐ |

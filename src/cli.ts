@@ -4,10 +4,12 @@
  */
 import { parseArgs } from 'node:util';
 import type { ParseArgsConfig } from 'node:util';
+import { add } from './commands/add';
 import { check } from './commands/check';
 import type { CommandContext } from './commands/context';
 import { init } from './commands/init';
-import { FileError, UsageError } from './io/errors';
+import { resolve } from './commands/resolve';
+import { FileError, RefusedError, UsageError } from './io/errors';
 import { VERSION } from './version';
 
 type Options = NonNullable<ParseArgsConfig['options']>;
@@ -44,6 +46,40 @@ const COMMANDS: Record<string, Command> = {
       noPositionals('init', positionals);
       return init(ctx, { file: str(values.file) });
     },
+  },
+  add: {
+    summary: 'Add an entry, read as YAML or JSON from stdin or --from',
+    usage: 'offscope add [--from <file>] [--file <path>]',
+    details: `Reads one mapping with the entry's fields: title, type, severity, area, files, finding,
+trigger, and optionally notes and status (default "open"; "blocked" needs blocked_by and
+blocked_reason). offscope assigns the id and the date; prints the new id on stdout.
+
+Options:
+  --from <file>  Read the entry from this file instead of standard input
+
+Example:
+  offscope add <<'EOF'
+  title: Export button stays enabled while an export is running
+  type: bug
+  severity: medium
+  area: web
+  files: [src/app/export/export-button.component.ts]
+  finding: A second click starts a parallel export.
+  trigger: The next change to the export flow.
+  EOF`,
+    options: { from: { type: 'string' } },
+    run: (ctx, values, positionals) => {
+      noPositionals('add', positionals);
+      return add(ctx, { file: str(values.file), from: str(values.from) });
+    },
+  },
+  resolve: {
+    summary: 'Delete fixed entries and unblock the entries that waited on them',
+    usage: 'offscope resolve <id>... [--file <path>]',
+    details: `Run it in the change that fixes the finding: git history is the record of resolved
+entries. An id that is not in the log fails the whole call; nothing is changed then.`,
+    options: {},
+    run: (ctx, values, positionals) => resolve(ctx, { file: str(values.file), ids: positionals }),
   },
   check: {
     summary: 'Validate the log file',
@@ -107,13 +143,22 @@ ${GLOBAL_HELP}
 `;
 }
 
+/** Options of any command that take a value (`--file x`), so that the value is not the command. */
+const VALUE_OPTIONS = new Set(
+  [GLOBAL_OPTIONS, ...Object.values(COMMANDS).map((c) => c.options)].flatMap((options) =>
+    Object.entries(options)
+      .filter(([, o]) => o.type === 'string')
+      .map(([name]) => `--${name}`),
+  ),
+);
+
 /** Splits off the command name: the first argument that is neither an option nor its value. */
 function splitCommand(args: readonly string[]): { name: string | undefined; rest: string[] } {
   const rest = [...args];
   for (let i = 0; i < rest.length; i += 1) {
     const arg = rest[i] ?? '';
     if (arg === '--') break;
-    if (arg === '--file') {
+    if (VALUE_OPTIONS.has(arg)) {
       i += 1;
       continue;
     }
@@ -167,6 +212,10 @@ export async function main(args: readonly string[], ctx: CommandContext): Promis
     }
     return await command.run(ctx, values, parsed.positionals);
   } catch (error) {
+    if (error instanceof RefusedError) {
+      ctx.err(`offscope: ${error.message}\n`);
+      return 1;
+    }
     if (error instanceof UsageError || error instanceof FileError) {
       ctx.err(`offscope: ${error.message}\n`);
       return 2;

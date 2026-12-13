@@ -5,8 +5,8 @@ This document is normative: it describes what offscope does. Where it and the
 deliberate deviation from the plan is listed under [Decisions](#decisions). Each slice updates it for
 the behaviour it adds or changes.
 
-- **Implemented:** `init`, `check` (S1).
-- **Planned:** `add`, `resolve` (S2) · `list`, `related`, `schema`, `render --format md` (S3) ·
+- **Implemented:** `init`, `check` (S1) · `add`, `resolve` (S2).
+- **Planned:** `list`, `related`, `schema`, `render --format md` (S3) ·
   `render --format html`, `view` (S4) · `history` (S5) · `guide`, `hook` (S6).
 
 ## Terminology
@@ -255,8 +255,8 @@ the working directory. No log file → exit 2 with a hint to run `offscope init`
 |---|---|---|
 | `init [--file <path>]` | S1 | Create an empty v1 log – the header comment, `version: 1`, `next_id: 1`, `todos: []`, LF line endings – at `TODO.yaml` in the working directory, or at `--file`. Never overwrites: an existing file → exit 1, nothing changed. A missing parent directory → exit 2. |
 | `check [--strict] [--base <ref>] [--no-git] [--json]` | S1 | Validate the log file (see Validation rules). `--base` and `--no-git` exclude each other. |
-| `add [--from <file>]` | S2 | Planned. |
-| `resolve <id>…` | S2 | Planned. |
+| `add [--from <file>]` | S2 | Add one entry, read as a YAML or JSON mapping from stdin or `--from`; print the assigned id. See [add](#add). |
+| `resolve <id>…` | S2 | Delete entries and unblock the entries that waited on them. See [resolve](#resolve). |
 | `list`, `related`, `schema`, `render --format md` | S3 | Planned. |
 | `render --format html`, `view` | S4 | Planned. |
 | `history` | S5 | Planned. |
@@ -271,8 +271,8 @@ unknown options, missing option values and unexpected arguments are usage errors
 | Exit code | Meaning |
 |---|---|
 | `0` | Success; warnings allowed (unless `check --strict`). |
-| `1` | Validation errors (or warnings with `--strict`), or a refused operation (`init` on an existing file). |
-| `2` | Usage error, no or unreadable log file, internal error. |
+| `1` | Validation errors (or warnings with `--strict`), or a refused operation: `init` on an existing file; `add` or `resolve` on a log with errors, with invalid input, with an id that is not in the log, or on a layout they cannot edit safely. Nothing is changed. |
+| `2` | Usage error (including no input for `add`, an argument of `resolve` that is not an id), no or unreadable log file or input file, the lock not obtained in time, a failed write (the file is then unchanged), internal error. |
 
 Results go to stdout, diagnostics to stderr. Exit-2 failures print one line,
 `offscope: <message>`, to stderr – never a stack trace.
@@ -316,6 +316,123 @@ working directory, with forward slashes.
 - `baseline.ref` is `null` with `--no-git`; `reason` is `null` when `checked` is true.
 - `entry`, `index` and `line` are `null` when not applicable.
 
+### `add`
+
+`offscope add [--from <file>]` reads one entry from standard input or from `--from <file>` (relative
+to the working directory): a mapping in YAML or JSON (JSON is read as YAML 1.2, with the log file's
+parsing rules). An empty input, or standard input that is a terminal (nothing piped in), is a usage
+error (exit 2).
+
+- The input must not contain `id` or `logged`: `add` assigns the id (`<id_prefix>-<next_id>`) and
+  today's local date. `status` defaults to `open`; any status is accepted (`blocked` needs
+  `blocked_by` and `blocked_reason`, `wontfix` needs `resolution` – and is the user's decision).
+- `title`, `area` and the free-text fields are trimmed, and CRLF in them becomes LF. Nothing else
+  in the input is changed.
+- The entry is appended to `todos` and `next_id` increases by one. The new log must pass `check`;
+  diagnostics that concern the new entry are reported as problems of the input – named `stdin` or
+  by the `--from` path, without line or subject:
+  `stdin: error: required field "type" is missing. [entry-missing-field]`, then the remedy, then
+  `offscope: the entry was not added (1 error); TODO.yaml is unchanged.` (exit 1). Warnings
+  (a missing path) are printed the same way and the entry is added.
+- Other refusals (exit 1, one line `offscope: …`): input that is not valid YAML or JSON, not a
+  mapping, or sets `id`/`logged`.
+- On success stdout holds only the new id and a line break, such as `TODO-7`.
+
+### `resolve`
+
+`offscope resolve <id>…` deletes the entries with the given ids. In the same edit it removes those
+ids from the `blocked_by` of every other entry; an entry left without blockers gets `status: open`
+and loses `blocked_by` and `blocked_reason`. Repeated ids count once. A `wontfix` entry can be
+resolved too (its decision record is deleted).
+
+- An argument that is not an id (`7`, `todo-7`) or no argument at all is a usage error (exit 2).
+- An id that is not in the log refuses the whole call (exit 1), saying why: another prefix than
+  the log's, never issued (≥ `next_id`), or resolved already. Nothing is changed.
+- Output on stdout, one line per change – the resolved entries in log order, then the unblocked,
+  then those still blocked:
+
+```
+Resolved TODO-1: "Export button stays enabled while an export is running"
+TODO-3 is open now: TODO-1 was its last blocker.
+TODO-4 no longer waits for TODO-1; still blocked by TODO-2.
+```
+
+  A resolved `wontfix` entry reads `Resolved TODO-5 (a wontfix decision): "…"`. Titles are quoted
+  and escaped like values in diagnostics.
+
+## Writing the log
+
+`add` and `resolve` change the log file through one sequence:
+
+1. Read the git base version (as `check` does, at `HEAD`; skipped silently in the same cases).
+2. Take the lock of the log file (below).
+3. Read the file and run `check` on it, including the git baseline. Any error refuses the
+   operation (exit 1): the errors are printed as `check` prints them, then
+   `offscope: TODO.yaml has 1 error; fix them first ("offscope check" lists them). Nothing was added.`
+   Warnings do not refuse. (Without the baseline, a lowered `next_id` would let `add` reuse an id.)
+4. Compute the new text by editing the old one (minimal diff, below).
+5. Verify: the new text must parse to exactly the intended value – the old value plus the new entry
+   and `next_id`, or minus the resolved entries with the unblocking applied – and pass `check`.
+   Otherwise nothing is written: `offscope: cannot edit TODO.yaml safely: the result would not
+   read back as intended (…)` (exit 1). This is how layouts that line-based editing does not
+   support are caught – anchors or aliases across the edited entries, a `|+` scalar whose trailing
+   blank lines touch the edit.
+6. Re-read the file; if it changed since step 3 (an editor, an agent), refuse (exit 1) – run the
+   command again.
+7. Replace the file atomically: write a temporary file `.<name>.offscope-<pid>-<random>.tmp` in the
+   same directory, flush it to disk, rename it over the file's real path (a symbolic link stays a
+   link). On failure the temporary file is removed and the log is unchanged (exit 2).
+
+### Minimal diff
+
+Only the touched lines change; every other byte stays as it is – comments, scalar styles,
+wrapping, blank lines, a byte order mark. Generated lines use the file's line break (that of its
+first line; LF in a file without one), and a file without a final newline keeps having none.
+
+- `add` replaces the `next_id` value and inserts the entry after the last line of the last entry
+  (so a comment after the list stays after it). It follows the file's existing layout: the column
+  of the last entry's `-`, whether lists inside entries are indented under their key (`files:` /
+  `  - a`) or not, and the number of blank lines between the last two entries. In an empty log
+  (`todos: []`, `todos:`, `todos: null`, `todos: ~`) the value is removed – a comment on that line
+  stays – and a block list starts below it, indented by two under `todos`.
+- `resolve` deletes an entry's lines: from its `-` to its last line that is not blank and not a
+  comment at or left of the `-` (such a comment belongs to what follows). Comments outside those
+  lines are kept. Where entries were deleted, blank lines are normalised: when blank lines remain
+  both above and below, those above go; at the start of the list those below go; at the end those
+  above go. A list that becomes empty is written `todos: []`. A resolved id is removed from a block
+  `blocked_by` by deleting its line, from a flow `blocked_by` by rewriting the list as `[A, B]`;
+  unblocking replaces the `status` value with `open` and deletes the lines of `blocked_by` and
+  `blocked_reason`.
+- Refused as unsafe (exit 1, "Make the change by hand"): the top level in flow style; a non-empty
+  `todos` in flow style; editing an entry that is a flow mapping (`- {id: …}`; deleting one is
+  fine); deleting a field written on the line of the entry's `-`.
+
+### Style of a new entry
+
+- Fields in the order of the format: `id`, `title`, `type`, `status`, `blocked_by`,
+  `blocked_reason`, `resolution`, `severity`, `area`, `files`, `finding`, `trigger`, `notes`,
+  `logged`.
+- Free-text fields (`finding`, `trigger`, `notes`, `blocked_reason`, `resolution`) are always block
+  scalars: `>-` folded at 80 columns (indentation included; a word longer than the line stays
+  whole), or `|-` when the text contains a line break.
+- `title`, `area`, ids, paths and the date are plain scalars on one line, never folded; they are
+  quoted (double quotes, or single quotes when the text contains double quotes) only when a plain
+  scalar would read back differently (`"123"`, `"true"`, `'say "hi": now'`).
+- Lists are block lists (`files:` then `  - a`), or `[]` when empty.
+
+A log created by `init` and filled by `add` is unchanged by `prettier --check` with default
+options.
+
+### Lock
+
+Concurrent `add` and `resolve` calls on the same log take turns through a lock file outside the
+repository: `<os temp>/offscope/locks/<hash>.lock`, where the hash is taken over the file's real
+path in lower case. It is created exclusively and holds the owner's pid, host name, creation time
+and a random token. A lock is stale – and taken over – when its process no longer runs (same host)
+or it is older than 30 seconds. The takeover renames the stale lock away first and puts it back if
+another process replaced it meanwhile. A call waits up to 20 seconds for the lock, then fails with
+exit 2, naming the lock file to delete if no offscope process is running.
+
 ## Decisions
 
 Deviations from the master plan and interpretations of points it leaves open. One line each, with
@@ -334,3 +451,12 @@ the reason.
 | 9 | S1 | TypeScript 6.0 instead of the current 7.0. | typescript-eslint 8.75 supports TypeScript < 6.1 only. |
 | 10 | S1 | Prettier does not format Markdown. | It pads every table cell, turning each edit of a wide table into a whole-table diff. |
 | 11 | S1 | Impure adapters (file system, git) live in `src/io/`; the executable's entry is `src/bin.ts`. | Keeps `src/core` pure and `src/cli.ts` importable without side effects. |
+| 12 | S2 | Free-text fields of a new entry are always `>-` / `\|-` block scalars, also when short (decided with the user); the plan's §4 example writes short ones plain. | One uniform style; the example is hand-written. |
+| 13 | S2 | `add` trims `title`, `area` and the free-text fields and turns CRLF into LF. | An input written as `finding: \|` ends with a line break that `>-` / `\|-` cannot keep; surrounding whitespace is never meant. |
+| 14 | S2 | `add` and `resolve` run the git baseline as part of "the log has errors". | With a lowered `next_id` (an error only the baseline sees), `add` would hand out a reused id. |
+| 15 | S2 | Every edit is verified by reading the result back and comparing it with the intended value; layouts the line-based editor cannot handle are refused instead of special-cased. | A writer bug or an unusual layout can then never damage a log, only refuse to edit it. |
+| 16 | S2 | Deleting an entry keeps comments outside its lines, normalises blank lines at the junction, and writes an emptied list as `todos: []`. | The plan asks for a minimal diff but does not say what happens around a deleted entry. |
+| 17 | S2 | The file is re-read before it is replaced; a change by another program refuses the edit. | The lock only orders offscope processes, not editors or agents. |
+| 18 | S2 | `resolve` with an argument that is not an id is a usage error (exit 2); an id absent from the log is a refusal (exit 1). | A malformed argument is a typing mistake; an absent id is a statement about the log. |
+| 19 | S2 | Code that edits log text lives in `src/write/` and is pure, like `src/core`; the lock and the atomic replace are adapters in `src/io/`. | Same purity rule; the plan put lock and replace into `src/write/`. |
+| 20 | S2 | This repository's prettier configuration uses double quotes for YAML. | Its `TODO.yaml` is written by `add`, which matches prettier's defaults (the S2 acceptance criterion). |

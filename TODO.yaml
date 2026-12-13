@@ -2,7 +2,7 @@
 # Add: `offscope add` · Fixed: `offscope resolve <id>` · After hand edits: `offscope check`
 # There is no "done" status: resolving an entry deletes it (git history is the record).
 version: 1
-next_id: 3
+next_id: 4
 todos:
   - id: TODO-1
     title: The bundled CLI is about 1 MB, mostly zod
@@ -35,4 +35,24 @@ todos:
       diagnostics. Realistic logs are far below that.
     trigger: R1 (hostile and very large files are on its attack list).
     notes: Rewrite both with an explicit stack, and add a test with a 20 000-entry chain.
+    logged: 2026-12-13
+  - id: TODO-3
+    title: Quoted values in messages do not escape double quotes
+    type: bug
+    status: open
+    severity: low
+    area: core
+    files:
+      - src/core/diagnostics.ts
+    finding: >-
+      show() wraps strings in double quotes but leaves double quotes inside them
+      as they are, so a title such as 'Fix "x"' is printed as "Fix "x"" (for
+      example by resolve) and the end of the value cannot be told apart from a
+      quote inside it.
+    trigger: >-
+      R1 (output of hostile entry text is on its attack list), or the next
+      change to show().
+    notes: >-
+      Escape a double quote as \" (and a backslash as \\) together with the
+      control characters.
     logged: 2026-12-13
