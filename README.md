@@ -7,7 +7,8 @@ have nothing to do with it. offscope gives those findings a home: a small, valid
 the repository root, a CLI that keeps it consistent, and (planned) a Claude Code plugin that applies
 the convention in every session.
 
-> **Status: under development.** Only `offscope init`, `check`, `add` and `resolve` exist so far.
+> **Status: under development.** So far `offscope init`, `check`, `add`, `resolve`, `list`,
+> `related`, `render --format md` and `schema` exist.
 > The format and the command line may still change before 0.1.0. See [the specification](docs/spec.md) and
 > [the plan](docs/plans/2026-12-13-OFFSCOPE_MASTER_PLAN.md).
 

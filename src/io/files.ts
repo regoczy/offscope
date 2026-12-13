@@ -176,3 +176,28 @@ export function describeFsError(error: unknown): string {
       return code ?? (error instanceof Error ? error.message : String(error));
   }
 }
+
+/** Whether two paths name the same existing file (same device and inode, also through links). */
+function sameFile(a: string, b: string): boolean {
+  try {
+    const [x, y] = [statSync(a, { bigint: true }), statSync(b, { bigint: true })];
+    return x.dev === y.dev && x.ino === y.ino;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Writes an output file (`render -o`). It must not be the log file itself – a slip of the
+ * argument would replace the log with its rendering. A missing parent directory is an error.
+ */
+export function writeOutputFile(path: string, content: string, shown: string, log: string): void {
+  if (sameFile(path, log)) {
+    throw new FileError(`${shown} is the log file itself; choose another output file.`);
+  }
+  try {
+    writeFileSync(path, content);
+  } catch (error) {
+    throw new FileError(`cannot write ${shown}: ${describeFsError(error)}`);
+  }
+}

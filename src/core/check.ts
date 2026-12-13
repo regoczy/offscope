@@ -40,6 +40,8 @@ export interface CheckResult {
   warnings: number;
   counts: EntryCounts | null;
   baseline: BaselineOutcome;
+  /** The parsed document; undefined when the file is not UTF-8 or not YAML. */
+  value: unknown;
 }
 
 export function checkLog(input: CheckInput): CheckResult {
@@ -74,6 +76,7 @@ export function checkLog(input: CheckInput): CheckResult {
     errors: sorted.filter((d) => d.severity === 'error').length,
     warnings: sorted.filter((d) => d.severity === 'warning').length,
     counts: result.counts,
+    value: result.value,
     baseline,
   };
 }

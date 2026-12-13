@@ -1,7 +1,8 @@
 /** Locating the log file for a command, and naming files in output. */
-import { relative, resolve, sep } from 'node:path';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { findLogFile } from '../io/discover';
 import { FileError } from '../io/errors';
+import { ROOT_PATH } from '../core/match';
 import { LOG_FILE_NAME } from '../core/model';
 
 /** The log file: `--file` when given, otherwise the nearest TODO.yaml (see findLogFile). */
@@ -25,4 +26,17 @@ export function locateLogFile(cwd: string, file: string | undefined): string {
 export function displayPath(cwd: string, path: string): string {
   const rel = relative(cwd, path);
   return (rel === '' ? path : rel).split(sep).join('/');
+}
+
+/**
+ * A path given on the command line as a root-relative query path for `related`: relative to the
+ * working directory, backslashes read as separators on every platform (paths in the log never
+ * contain one), then made relative to the root with forward slashes. The root itself is `.`;
+ * a path outside the root is null.
+ */
+export function queryPath(cwd: string, root: string, given: string): string | null {
+  const rel = relative(root, resolve(cwd, given.replace(/\\/g, '/')));
+  if (rel === '') return ROOT_PATH;
+  if (isAbsolute(rel) || rel === '..' || rel.startsWith(`..${sep}`)) return null;
+  return rel.split(sep).join('/');
 }

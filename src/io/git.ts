@@ -98,3 +98,67 @@ export async function readBaseVersion(
     return skip(`the log file does not exist at ${explicit ? `the merge base with ${ref}` : ref}`);
   return { kind: 'text', ref, commit, mergeBase: explicit, text: shown.stdout };
 }
+
+/** Where `related` takes its changed paths from. */
+export type ChangeSource = { kind: 'diff'; ref: string } | { kind: 'staged' };
+
+/** NUL-separated git output as a list of paths. */
+const nulList = (stdout: string) => stdout.split('\0').filter((p) => p !== '');
+
+/**
+ * The paths that changed, relative to the directory of the log file (forward slashes), limited to
+ * that directory. `diff`: the working tree against `ref`, staged or not, plus untracked files; in
+ * a repository without commits and with the default ref `HEAD`, every file in the index plus the
+ * untracked files. `staged`: the index against HEAD. The caller asked for git explicitly, so
+ * anything that keeps the comparison from running is a usage error.
+ */
+export async function changedPaths(file: string, source: ChangeSource): Promise<string[]> {
+  const cwd = dirname(realSpelling(file));
+  const option = source.kind === 'diff' ? `--diff=${source.ref}` : '--staged';
+  const refuse = (reason: string): never => {
+    throw new UsageError(`${option}: ${reason}.`);
+  };
+  if (source.kind === 'diff' && (source.ref === '' || source.ref.startsWith('-'))) {
+    refuse(`"${source.ref}" is not a git ref`);
+  }
+
+  const inside = await git(['rev-parse', '--is-inside-work-tree'], cwd);
+  if (inside.missing) refuse('git is not available');
+  if (!inside.ok || inside.stdout.trim() !== 'true') {
+    refuse('the log file is not inside a git work tree');
+  }
+
+  const run = async (args: string[]) => {
+    const result = await git(args, cwd);
+    if (!result.ok) refuse(`"git ${args[0] ?? ''}" failed`);
+    return nulList(result.stdout);
+  };
+  const untracked = () => run(['ls-files', '-z', '--others', '--exclude-standard']);
+
+  if (source.kind === 'staged') {
+    return run(['diff', '--cached', '--name-only', '--no-renames', '--relative', '-z']);
+  }
+
+  const resolved = await git(['rev-parse', '--verify', '--quiet', `${source.ref}^{commit}`], cwd);
+  if (!resolved.ok) {
+    const head = await git(['rev-parse', '--verify', '--quiet', 'HEAD'], cwd);
+    if (source.ref === 'HEAD' && !head.ok) {
+      // No commits yet: everything in the index is new.
+      return unique([...(await run(['ls-files', '-z', '--cached'])), ...(await untracked())]);
+    }
+    refuse(`"${source.ref}" does not name a commit in this repository`);
+  }
+  const commit = resolved.stdout.trim();
+  const changed = await run([
+    'diff',
+    '--name-only',
+    '--no-renames',
+    '--relative',
+    '-z',
+    commit,
+    '--',
+  ]);
+  return unique([...changed, ...(await untracked())]);
+}
+
+const unique = (paths: readonly string[]) => [...new Set(paths)];

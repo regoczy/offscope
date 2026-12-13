@@ -72,6 +72,8 @@ export interface EntryCounts {
 }
 
 export interface ValidateResult {
+  /** The parsed document (aliases resolved); absent when the file is not UTF-8 or not YAML. */
+  value?: unknown;
   diagnostics: Diagnostic[];
   /** Null when the file could not be read as a v1 log at all. */
   counts: EntryCounts | null;
@@ -813,5 +815,5 @@ export function validateLog(input: ValidateInput): ValidateResult {
   const doc = parseLog(input.text);
   if (!doc.ok) return { diagnostics: [yamlDiagnostic(doc)], counts: null, facts: null };
   const result = new Validator(doc, input).run();
-  return { ...result, diagnostics: sortDiagnostics(result.diagnostics) };
+  return { ...result, value: doc.value, diagnostics: sortDiagnostics(result.diagnostics) };
 }

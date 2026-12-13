@@ -10,6 +10,7 @@ import { exactCaseExists } from '../io/discover';
 import { UsageError } from '../io/errors';
 import { readLogFile } from '../io/files';
 import { readBaseVersion } from '../io/git';
+import { plural } from '../render/text';
 import type { CommandContext, CommandOptions } from './context';
 import { displayPath, locateLogFile } from './paths';
 
@@ -61,9 +62,7 @@ function toJson(file: string, result: CheckResult, failed: boolean, strict: bool
   };
 }
 
-export function plural(n: number, word: string): string {
-  return `${n} ${word}${n === 1 ? '' : 's'}`;
-}
+export { plural };
 
 function describeCounts(counts: EntryCounts | null): string {
   if (counts === null) return '';

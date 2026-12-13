@@ -5,6 +5,8 @@ import type { Diagnostic } from '../core/diagnostics';
 import { parseLog } from '../core/document';
 import { RefusedError, UsageError } from '../io/errors';
 import { decodeUtf8, readInputFile } from '../io/files';
+import { matchFiles } from '../core/match';
+import type { Entry } from '../core/model';
 import { addEntry } from '../write/add';
 import { TEXT_FIELDS } from '../write/serialize';
 import { formatDiagnostic, plural } from './check';
@@ -110,6 +112,36 @@ export async function add(ctx: CommandContext, options: AddOptions): Promise<num
   );
 
   for (const warning of warnings) ctx.err(warning);
+  const note = sharedPathNote(added.id, added.index, added.expected);
+  if (note) ctx.err(note);
   ctx.out(`${added.id}\n`);
   return 0;
+}
+
+/**
+ * Existing entries of any status that share a path with the new one, so that a duplicate is
+ * noticed – above all one of a wontfix decision, which records that the finding is left alone on
+ * purpose. Empty when there are none.
+ */
+export function sharedPathNote(id: string, index: number, log: Record<string, unknown>): string {
+  const todos = (log.todos ?? []) as Entry[];
+  const files = todos[index]?.files ?? [];
+  const sharing = todos.flatMap((entry, i) => {
+    const shared = i === index ? [] : matchFiles(entry.files, files);
+    return shared.length > 0 ? [{ entry, shared }] : [];
+  });
+  if (sharing.length === 0) return '';
+  const count = sharing.length === 1 ? 'an existing entry' : `${sharing.length} existing entries`;
+  const lines = sharing.map(({ entry, shared }) => {
+    const decision =
+      entry.status === 'wontfix'
+        ? ' - a wontfix decision: this finding is deliberately left as it is.'
+        : '';
+    const paths = shared.map((p) => show(p, 200)).join(', ');
+    return `  ${entry.id} (${entry.status}) ${show(entry.title)}: ${paths}${decision}\n`;
+  });
+  return [
+    `Note: ${id} shares paths with ${count}. If it records the same finding, run "offscope resolve ${id}" and keep the older entry.\n`,
+    ...lines,
+  ].join('');
 }

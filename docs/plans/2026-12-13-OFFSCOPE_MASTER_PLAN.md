@@ -416,7 +416,7 @@ merge `check` reports the duplicate, and one entry is renumbered by hand.
 | S2 | Write path: `add`, `resolve` | build | S1 | ☑ |
 | R1 | Review: data integrity (S1–S2) | review | S2 | ☑ |
 | R1-fix | Fix pass for R1 | fix | R1 | ☑ |
-| S3 | Read path: `list`, `related`, Markdown, JSON Schema | build | R1-fix | ☐ |
+| S3 | Read path: `list`, `related`, Markdown, JSON Schema | build | R1-fix | ☑ |
 | S4 | HTML view | build | S3 | ☐ |
 | S5 | History: `history` and the Resolved tab | build | S4 | ☐ |
 | R2 | Review: read side, HTML and history (S3–S5) | review | S5 | ☐ |

@@ -7,19 +7,27 @@ import type { ParseArgsConfig } from 'node:util';
 import { add } from './commands/add';
 import { check } from './commands/check';
 import type { CommandContext } from './commands/context';
+import { FILTER_HELP, FILTER_OPTIONS, readFilter } from './commands/filters';
+import type { OptionValues } from './commands/filters';
 import { init } from './commands/init';
+import { list } from './commands/list';
+import { related } from './commands/related';
+import { render } from './commands/render';
 import { resolve } from './commands/resolve';
+import { schema } from './commands/schema';
 import { FileError, RefusedError, UsageError } from './io/errors';
 import { VERSION } from './version';
 
 type Options = NonNullable<ParseArgsConfig['options']>;
-type Values = Record<string, string | boolean | undefined>;
+type Values = OptionValues;
 
 interface Command {
   summary: string;
   usage: string;
   details: string;
   options: Options;
+  /** Options whose value may be left out (`--diff`, `--diff=<ref>`), with the value they then get. */
+  optionalValues?: Record<string, string>;
   run: (ctx: CommandContext, values: Values, positionals: string[]) => number | Promise<number>;
 }
 
@@ -34,7 +42,7 @@ const GLOBAL_HELP = `Global options:
   -h, --help     Show help
   --version      Show the offscope version`;
 
-const str = (v: string | boolean | undefined) => (typeof v === 'string' ? v : undefined);
+const str = (v: Values[string]) => (typeof v === 'string' ? v : undefined);
 
 const COMMANDS: Record<string, Command> = {
   init: {
@@ -106,6 +114,91 @@ entries. An id that is not in the log fails the whole call; nothing is changed t
       });
     },
   },
+  list: {
+    summary: 'List the open entries; --all adds the wontfix decisions',
+    usage: 'offscope list [filters] [--all] [--json] [--file <path>]',
+    details: `Prints the open work - open and blocked entries, in log order - as a table, then the
+counts. The wontfix decisions are counted, and shown with --all.
+
+${FILTER_HELP}
+
+Options:
+  --json              Print the entries as JSON on stdout (always with the decisions)`,
+    options: { ...FILTER_OPTIONS, json: { type: 'boolean' } },
+    run: (ctx, values, positionals) => {
+      noPositionals('list', positionals);
+      return list(ctx, {
+        file: str(values.file),
+        filter: readFilter(values),
+        json: values.json === true,
+      });
+    },
+  },
+  related: {
+    summary: 'Show the entries whose files overlap the given or the changed paths',
+    usage: 'offscope related [<path>...] [--diff[=<ref>]] [--staged] [--json] [--file <path>]',
+    details: `Paths are relative to the working directory. An entry matches when one of its files equals
+a path, or one of the two is a directory that contains the other (case-sensitive, as git
+compares). Entries of every status are shown, wontfix decisions included. The exit code is 0
+whether or not anything matches.
+
+Options:
+  --diff[=<ref>]  Add the files changed against <ref> (default HEAD), staged or not, and the
+                  untracked files. A ref needs the equals sign: --diff=main
+  --staged        Add the staged files
+  --json          Print the result as JSON on stdout`,
+    options: {
+      diff: { type: 'string' },
+      staged: { type: 'boolean' },
+      json: { type: 'boolean' },
+    },
+    optionalValues: { diff: 'HEAD' },
+    run: (ctx, values, positionals) =>
+      related(ctx, {
+        file: str(values.file),
+        paths: positionals,
+        diff: str(values.diff),
+        staged: values.staged === true,
+        json: values.json === true,
+      }),
+  },
+  render: {
+    summary: 'Render the log as Markdown',
+    usage: 'offscope render --format md [-o <file>] [filters] [--all] [--file <path>]',
+    details: `Prints the open work as Markdown - a summary, a table and one section per entry - for a
+pull request or an issue. The wontfix decisions are counted, and included with --all.
+
+Options:
+  --format md          The output format: Markdown (HTML follows in a later version)
+  -o, --output <file>  Write to this file instead of standard output
+
+${FILTER_HELP}`,
+    options: {
+      ...FILTER_OPTIONS,
+      format: { type: 'string' },
+      output: { type: 'string', short: 'o' },
+    },
+    run: (ctx, values, positionals) => {
+      noPositionals('render', positionals);
+      return render(ctx, {
+        file: str(values.file),
+        format: str(values.format),
+        output: str(values.output),
+        filter: readFilter(values),
+      });
+    },
+  },
+  schema: {
+    summary: 'Print the JSON Schema of the log format',
+    usage: 'offscope schema',
+    details: `For editor support while the log is typed. The schema describes the structure of the file
+and of each entry; "offscope check" remains the authority on every rule.`,
+    options: {},
+    run: (ctx, _values, positionals) => {
+      noPositionals('schema', positionals);
+      return schema(ctx);
+    },
+  },
 };
 
 function noPositionals(command: string, positionals: string[]) {
@@ -143,14 +236,35 @@ ${GLOBAL_HELP}
 `;
 }
 
-/** Options of any command that take a value (`--file x`), so that the value is not the command. */
+/**
+ * Options of any command that take a value (`--file x`, `-o x`), so that the value is not taken
+ * for the command. An option whose value is optional takes it only after an equals sign.
+ */
 const VALUE_OPTIONS = new Set(
-  [GLOBAL_OPTIONS, ...Object.values(COMMANDS).map((c) => c.options)].flatMap((options) =>
+  [
+    { options: GLOBAL_OPTIONS, optional: {} },
+    ...Object.values(COMMANDS).map((c) => ({
+      options: c.options,
+      optional: c.optionalValues ?? {},
+    })),
+  ].flatMap(({ options, optional }) =>
     Object.entries(options)
-      .filter(([, o]) => o.type === 'string')
-      .map(([name]) => `--${name}`),
+      .filter(([name, o]) => o.type === 'string' && !Object.hasOwn(optional, name))
+      .flatMap(([name, o]) => [`--${name}`, ...(o.short ? [`-${o.short}`] : [])]),
   ),
 );
+
+/** An optional-value option given without one (`--diff`) gets its default (`--diff=HEAD`). */
+function fillOptionalValues(args: readonly string[], command: Command): string[] {
+  const optional = command.optionalValues ?? {};
+  const end = args.indexOf('--');
+  return args.map((arg, i) => {
+    if (end !== -1 && i > end) return arg;
+    const name = arg.startsWith('--') ? arg.slice(2) : '';
+    const value = Object.hasOwn(optional, name) ? optional[name] : undefined;
+    return value === undefined ? arg : `${arg}=${value}`;
+  });
+}
 
 /** Splits off the command name: the first argument that is neither an option nor its value. */
 function splitCommand(args: readonly string[]): { name: string | undefined; rest: string[] } {
@@ -190,7 +304,7 @@ export async function main(args: readonly string[], ctx: CommandContext): Promis
     let parsed: ReturnType<typeof parseArgs>;
     try {
       parsed = parseArgs({
-        args: rest,
+        args: fillOptionalValues(rest, command),
         options: { ...GLOBAL_OPTIONS, ...command.options },
         allowPositionals: true,
         strict: true,

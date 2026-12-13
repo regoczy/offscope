@@ -341,3 +341,45 @@ describe('offscope add (R1 regressions)', () => {
     expect(checked).toMatchObject({ code: 0, stderr: '' });
   });
 });
+
+describe('offscope add: entries that share a path', () => {
+  const existing = (id: string, files: string, status = 'open') => `  - id: ${id}
+    title: Finding ${id}
+    type: bug
+    status: ${status}
+    severity: low
+    area: web
+    files: ${files}
+    finding: Something is off.
+    trigger: When touched.
+    logged: 2026-12-01
+`;
+
+  it('names them on stderr, wontfix decisions included; stdout stays the id', async () => {
+    const log = `version: 1\nnext_id: 4\ntodos:\n${existing('TODO-1', '[src/a.ts, src/b.ts]')}${existing('TODO-2', '[src]', 'wontfix\n    resolution: Tolerated.')}${existing('TODO-3', '[web/x.ts]')}`;
+    const dir = project(log);
+    writeFiles(dir, { 'src/b.ts': '', 'web/x.ts': '' });
+    const result = await runCli(['add'], dir, {}, INPUT);
+    expect(result).toEqual({
+      code: 0,
+      stdout: 'TODO-4\n',
+      stderr: [
+        'Note: TODO-4 shares paths with 2 existing entries. If it records the same finding, run "offscope resolve TODO-4" and keep the older entry.',
+        '  TODO-1 (open) "Finding TODO-1": "src/a.ts"',
+        '  TODO-2 (wontfix) "Finding TODO-2": "src" - a wontfix decision: this finding is deliberately left as it is.',
+        '',
+      ].join('\n'),
+    });
+  });
+
+  it('says nothing when no path is shared', async () => {
+    const log = `version: 1\nnext_id: 2\ntodos:\n${existing('TODO-1', '[src/ab.ts]')}`;
+    const dir = project(log);
+    writeFiles(dir, { 'src/ab.ts': '' });
+    expect(await runCli(['add'], dir, {}, INPUT)).toEqual({
+      code: 0,
+      stdout: 'TODO-2\n',
+      stderr: '',
+    });
+  });
+});

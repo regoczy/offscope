@@ -2,7 +2,7 @@
 # Add: `offscope add` · Fixed: `offscope resolve <id>` · After hand edits: `offscope check`
 # There is no "done" status: resolving an entry deletes it (git history is the record).
 version: 1
-next_id: 6
+next_id: 7
 todos:
   - id: TODO-1
     title: The bundled CLI is about 1 MB, mostly zod
@@ -60,3 +60,24 @@ todos:
     notes: >-
       Recommend "offscope add --from <file>" for Windows PowerShell in the guide.
     logged: 2026-12-13
+  - id: TODO-6
+    title: check --json writes non-ASCII characters raw, unlike the JSON of the S3 commands
+    type: improvement
+    status: open
+    severity: low
+    area: cli
+    files:
+      - src/commands/check.ts
+    finding: >-
+      list --json, related --json and schema write ASCII-only JSON (\uXXXX
+      escapes, src/render/text.ts asciiJson), but check --json still uses
+      JSON.stringify, so a non-ASCII directory or file name in "file" reaches
+      the console as raw UTF-8. Two JSON writers with different rules; a
+      consumer that reads check --json through a console with a legacy code page
+      gets a damaged path.
+    trigger: >-
+      R2, or the next change to check's output.
+    notes: >-
+      Use asciiJson in check's toJson output and extend the spec sentence under
+      "Exit codes and streams" to every --json output.
+    logged: 2026-12-14

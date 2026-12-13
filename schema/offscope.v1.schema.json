@@ -1,0 +1,313 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "offscope log, format version 1",
+  "description": "An out-of-scope findings log (TODO.yaml), managed by offscope. This schema covers the structure of the file; \"offscope check\" is the authority on every rule.",
+  "type": "object",
+  "properties": {
+    "version": {
+      "type": "number",
+      "const": 1,
+      "description": "The format version of the file: 1."
+    },
+    "id_prefix": {
+      "description": "The prefix of the ids; TODO when absent.",
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9]*$"
+    },
+    "next_id": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991,
+      "description": "The number the next new entry gets. Only ever increases; ids are never reused."
+    },
+    "todos": {
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^([A-Z][A-Z0-9]*)-([1-9][0-9]*)$",
+                    "description": "Assigned by offscope add: <id_prefix>-N. Never reused."
+                  },
+                  "title": {
+                    "type": "string",
+                    "pattern": "^[^\\r\\n]*\\S[^\\r\\n]*$",
+                    "description": "One line that names the finding."
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "bug",
+                      "improvement"
+                    ],
+                    "description": "bug: something behaves incorrectly today. improvement: it works as intended but should be better."
+                  },
+                  "severity": {
+                    "type": "string",
+                    "enum": [
+                      "low",
+                      "medium",
+                      "high"
+                    ],
+                    "description": "How much it matters if left as is."
+                  },
+                  "area": {
+                    "type": "string",
+                    "pattern": "^[^\\r\\n]*\\S[^\\r\\n]*$",
+                    "description": "A short label: a project, module or feature name, or a cross-cutting label such as tooling."
+                  },
+                  "files": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Paths relative to the directory of the log file, with forward slashes; [] when no file is involved."
+                  },
+                  "finding": {
+                    "type": "string",
+                    "pattern": "\\S",
+                    "description": "What is true today and why it matters."
+                  },
+                  "trigger": {
+                    "type": "string",
+                    "pattern": "\\S",
+                    "description": "The condition that makes this worth doing; on a wontfix entry, the condition that would reopen the question."
+                  },
+                  "notes": {
+                    "type": "string",
+                    "pattern": "\\S",
+                    "description": "Remediation direction or context for whoever picks it up."
+                  },
+                  "logged": {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                    "description": "The date the entry was added, YYYY-MM-DD. Assigned by offscope add."
+                  },
+                  "status": {
+                    "type": "string",
+                    "const": "open",
+                    "description": "open, blocked or wontfix. There is no done: a fixed entry is deleted with offscope resolve."
+                  }
+                },
+                "required": [
+                  "id",
+                  "title",
+                  "type",
+                  "severity",
+                  "area",
+                  "files",
+                  "finding",
+                  "trigger",
+                  "logged",
+                  "status"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^([A-Z][A-Z0-9]*)-([1-9][0-9]*)$",
+                    "description": "Assigned by offscope add: <id_prefix>-N. Never reused."
+                  },
+                  "title": {
+                    "type": "string",
+                    "pattern": "^[^\\r\\n]*\\S[^\\r\\n]*$",
+                    "description": "One line that names the finding."
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "bug",
+                      "improvement"
+                    ],
+                    "description": "bug: something behaves incorrectly today. improvement: it works as intended but should be better."
+                  },
+                  "severity": {
+                    "type": "string",
+                    "enum": [
+                      "low",
+                      "medium",
+                      "high"
+                    ],
+                    "description": "How much it matters if left as is."
+                  },
+                  "area": {
+                    "type": "string",
+                    "pattern": "^[^\\r\\n]*\\S[^\\r\\n]*$",
+                    "description": "A short label: a project, module or feature name, or a cross-cutting label such as tooling."
+                  },
+                  "files": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Paths relative to the directory of the log file, with forward slashes; [] when no file is involved."
+                  },
+                  "finding": {
+                    "type": "string",
+                    "pattern": "\\S",
+                    "description": "What is true today and why it matters."
+                  },
+                  "trigger": {
+                    "type": "string",
+                    "pattern": "\\S",
+                    "description": "The condition that makes this worth doing; on a wontfix entry, the condition that would reopen the question."
+                  },
+                  "notes": {
+                    "type": "string",
+                    "pattern": "\\S",
+                    "description": "Remediation direction or context for whoever picks it up."
+                  },
+                  "logged": {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                    "description": "The date the entry was added, YYYY-MM-DD. Assigned by offscope add."
+                  },
+                  "status": {
+                    "type": "string",
+                    "const": "blocked",
+                    "description": "open, blocked or wontfix. There is no done: a fixed entry is deleted with offscope resolve."
+                  },
+                  "blocked_by": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^([A-Z][A-Z0-9]*)-([1-9][0-9]*)$"
+                    },
+                    "description": "The ids of the entries that must be resolved first (blocked entries only)."
+                  },
+                  "blocked_reason": {
+                    "type": "string",
+                    "pattern": "\\S",
+                    "description": "Why the entry cannot proceed until then (blocked entries only)."
+                  }
+                },
+                "required": [
+                  "id",
+                  "title",
+                  "type",
+                  "severity",
+                  "area",
+                  "files",
+                  "finding",
+                  "trigger",
+                  "logged",
+                  "status",
+                  "blocked_by",
+                  "blocked_reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^([A-Z][A-Z0-9]*)-([1-9][0-9]*)$",
+                    "description": "Assigned by offscope add: <id_prefix>-N. Never reused."
+                  },
+                  "title": {
+                    "type": "string",
+                    "pattern": "^[^\\r\\n]*\\S[^\\r\\n]*$",
+                    "description": "One line that names the finding."
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "bug",
+                      "improvement"
+                    ],
+                    "description": "bug: something behaves incorrectly today. improvement: it works as intended but should be better."
+                  },
+                  "severity": {
+                    "type": "string",
+                    "enum": [
+                      "low",
+                      "medium",
+                      "high"
+                    ],
+                    "description": "How much it matters if left as is."
+                  },
+                  "area": {
+                    "type": "string",
+                    "pattern": "^[^\\r\\n]*\\S[^\\r\\n]*$",
+                    "description": "A short label: a project, module or feature name, or a cross-cutting label such as tooling."
+                  },
+                  "files": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Paths relative to the directory of the log file, with forward slashes; [] when no file is involved."
+                  },
+                  "finding": {
+                    "type": "string",
+                    "pattern": "\\S",
+                    "description": "What is true today and why it matters."
+                  },
+                  "trigger": {
+                    "type": "string",
+                    "pattern": "\\S",
+                    "description": "The condition that makes this worth doing; on a wontfix entry, the condition that would reopen the question."
+                  },
+                  "notes": {
+                    "type": "string",
+                    "pattern": "\\S",
+                    "description": "Remediation direction or context for whoever picks it up."
+                  },
+                  "logged": {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                    "description": "The date the entry was added, YYYY-MM-DD. Assigned by offscope add."
+                  },
+                  "status": {
+                    "type": "string",
+                    "const": "wontfix",
+                    "description": "open, blocked or wontfix. There is no done: a fixed entry is deleted with offscope resolve."
+                  },
+                  "resolution": {
+                    "type": "string",
+                    "pattern": "\\S",
+                    "description": "Why the finding is deliberately left as it is (wontfix entries only; the decision of the user)."
+                  }
+                },
+                "required": [
+                  "id",
+                  "title",
+                  "type",
+                  "severity",
+                  "area",
+                  "files",
+                  "finding",
+                  "trigger",
+                  "logged",
+                  "status",
+                  "resolution"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The entries. An empty log is todos: []."
+    }
+  },
+  "required": [
+    "version",
+    "next_id",
+    "todos"
+  ],
+  "additionalProperties": false
+}

@@ -5,9 +5,9 @@ This document is normative: it describes what offscope does. Where it and the
 deliberate deviation from the plan is listed under [Decisions](#decisions). Each slice updates it for
 the behaviour it adds or changes.
 
-- **Implemented:** `init`, `check` (S1) · `add`, `resolve` (S2) · fixes of the R1 review (R1-fix).
-- **Planned:** `list`, `related`, `schema`, `render --format md` (S3) ·
-  `render --format html`, `view` (S4) · `history` (S5) · `guide`, `hook` (S6).
+- **Implemented:** `init`, `check` (S1) · `add`, `resolve` (S2) · fixes of the R1 review (R1-fix) ·
+  `list`, `related`, `schema`, `render --format md` (S3).
+- **Planned:** `render --format html`, `view` (S4) · `history` (S5) · `guide`, `hook` (S6).
 
 ## Terminology
 
@@ -274,7 +274,10 @@ names such a file too when it refuses to create `TODO.yaml` over it.
 | `check [--strict] [--base <ref>] [--no-git] [--json]` | S1 | Validate the log file (see Validation rules). `--base` and `--no-git` exclude each other. |
 | `add [--from <file>]` | S2 | Add one entry, read as a YAML or JSON mapping from stdin or `--from`; print the assigned id. See [add](#add). |
 | `resolve <id>…` | S2 | Delete entries and unblock the entries that waited on them. See [resolve](#resolve). |
-| `list`, `related`, `schema`, `render --format md` | S3 | Planned. |
+| `list [filters] [--all] [--json]` | S3 | The entries of the log: the open work by default. See [list](#list). |
+| `related [<path>…] [--diff[=<ref>]] [--staged] [--json]` | S3 | Entries of every status whose `files` overlap the given or the changed paths. See [related](#related). |
+| `render --format md [-o <file>] [filters] [--all]` | S3 | The log as Markdown. See [render](#render). |
+| `schema` | S3 | Print the JSON Schema of v1. See [JSON Schema](#json-schema). |
 | `render --format html`, `view` | S4 | Planned. |
 | `history` | S5 | Planned. |
 | `guide`, `hook` | S6 | Planned. |
@@ -288,12 +291,20 @@ unknown options, missing option values and unexpected arguments are usage errors
 | Exit code | Meaning |
 |---|---|
 | `0` | Success; warnings allowed (unless `check --strict`). |
-| `1` | Validation errors (or warnings with `--strict`), or a refused operation: `init` on an existing file; `add` or `resolve` on a log with errors, with invalid input, with an id that is not in the log, or on a layout they cannot edit safely. Nothing is changed. |
-| `2` | Usage error (including no input for `add`, an argument of `resolve` that is not an id), no or unreadable log file or input file, the lock not obtained in time, a failed write (the file is then unchanged), internal error. |
+| `1` | Validation errors (or warnings with `--strict`), or a refused operation: `init` on an existing file; `add` or `resolve` on a log with errors, with invalid input, with an id that is not in the log, or on a layout they cannot edit safely; `list`, `related` or `render` on a log with errors. Nothing is changed. |
+| `2` | Usage error (including no input for `add`, an argument of `resolve` that is not an id, an invalid filter value, `related --diff` or `--staged` that cannot run), no or unreadable log file or input file, the lock not obtained in time, a failed write (the log file is then unchanged; also an output file of `render -o`), internal error. |
 
 Results go to stdout, diagnostics to stderr. Exit-2 failures print one line,
 `offscope: <message>`, to stderr – never a stack trace. When the reader of the output goes away
 (`offscope check --json | head -2`), the output stops quietly; the exit code is the command's.
+
+Text from the log is untrusted. Diagnostics and the messages of `add` and `resolve` quote it
+ASCII-escaped (see [Diagnostics](#diagnostics)). The tables of `list` and `related` print it as
+written, except control characters (C0, DEL, C1), bidi controls (U+061C, U+200E, U+200F,
+U+202A–U+202E, U+2066–U+2069), line and paragraph separators and lone surrogates, which appear as
+`\uXXXX`. The JSON of `list --json`, `related --json` and `schema` is ASCII: other characters are
+written as JSON `\uXXXX` escapes, which read back exactly. Markdown is UTF-8 (see
+[render](#render)).
 
 ### `check` output
 
@@ -359,6 +370,18 @@ is a usage error (exit 2).
   not a mapping, or sets `id`/`logged`; a field whose text cannot be written so that it reads back
   exactly as given (step 5 under "Writing the log" names the field).
 - On success stdout holds only the new id and a line break, such as `TODO-7`.
+- Existing entries of any status whose `files` overlap the new entry's (as in
+  [related](#related)) are named on stderr after a successful add, so that a duplicate is noticed –
+  above all of a `wontfix` decision:
+
+```
+Note: TODO-7 shares paths with 2 existing entries. If it records the same finding, run "offscope resolve TODO-7" and keep the older entry.
+  TODO-3 (open) "Retry policy is duplicated": "src/api/client.ts"
+  TODO-2 (wontfix) "Legacy client stays": "src/api" - a wontfix decision: this finding is deliberately left as it is.
+```
+
+  The paths listed are the existing entry's; titles and paths are quoted and escaped like values in
+  diagnostics. The exit code stays 0.
 
 ### `resolve`
 
@@ -381,6 +404,202 @@ TODO-4 no longer waits for TODO-1; still blocked by TODO-2.
 
   A resolved `wontfix` entry reads `Resolved TODO-5 (a wontfix decision): "…"`. Titles are quoted
   and escaped like values in diagnostics.
+
+### Reading the log
+
+`list`, `related` and `render` read the log as `check` does, without the git baseline (it says
+nothing about the content). A log with errors is refused (exit 1): the errors are printed as `check`
+prints them, then `offscope: TODO.yaml has 1 error; fix them first ("offscope check" lists them).`
+Nothing goes to stdout then, also with `--json`. Warnings (a missing path) do not refuse and are
+not printed; the view model carries them as `missing_files`.
+
+### Filters
+
+`list` and `render` take the same filters: `--id <id>`, `--status <status>`, `--type <type>`,
+`--severity <level>`, `--area <area>` (exact, case-sensitive). Each may be repeated; the values of
+one option are alternatives, different options must all match. A value that is not allowed – a
+status other than `open`, `blocked`, `wontfix` (`done` gets a hint), a type, a severity, or an
+`--id` that is not an id – is a usage error (exit 2). An id that is not in the log simply matches
+nothing.
+
+Open work and decisions are kept apart: by default the `wontfix` entries are left out and counted.
+They are included with `--all`, and also when the filter asks for them – `--status wontfix`, or
+`--id` naming the entry. Entries keep the order of the log.
+
+### `list`
+
+`offscope list [filters] [--all] [--json]` prints a table on stdout – the open work, then, when
+decisions are shown, the decisions as their own group – and a summary line:
+
+```
+ID      TYPE         SEVERITY  STATUS   AREA  TITLE
+TODO-1  bug          medium    open     web   Export button stays enabled while an export is running
+TODO-3  improvement  low       blocked  api   Retry policy is duplicated in two HTTP clients
+
+2 open (1 blocked). 1 wontfix decision not shown; "offscope list --all" includes it.
+```
+
+With decisions shown, the groups are headed `Open work:` and `Decisions (wontfix):` and the summary
+reads `2 open (1 blocked), 1 wontfix.` Columns are padded to the widest cell (in user-perceived
+characters); the title is never cut. Nothing to show: `No open entries.`, or with filters
+`No entries match.`
+
+`--json` prints the [view model](#view-model) with the selected entries. It always includes the
+decisions (as if `--all` were given); the other filters apply.
+
+### View model
+
+The JSON form of the log, shared by `list --json` and both renderers. It is a contract: keys are
+not renamed or removed within a major version; new keys may be added.
+
+```json
+{
+  "file": "TODO.yaml",
+  "version": 1,
+  "id_prefix": "TODO",
+  "next_id": 4,
+  "counts": { "total": 2, "open": 1, "blocked": 1, "wontfix": 0 },
+  "entries": [
+    {
+      "id": "TODO-1",
+      "title": "Export button stays enabled while an export is running",
+      "type": "bug",
+      "status": "open",
+      "severity": "medium",
+      "area": "web",
+      "files": ["src/app/export/export-button.component.ts"],
+      "finding": "A second click starts a parallel export; ...",
+      "trigger": "The next change to the export flow, or the first user report.",
+      "notes": "Disable the button while the request is pending.",
+      "logged": "2026-12-01",
+      "blocks": ["TODO-3"],
+      "missing_files": []
+    }
+  ]
+}
+```
+
+- `file` is the log file as output names it (relative to the working directory, forward slashes).
+- `id_prefix` is the effective prefix: `TODO` when the file has none.
+- `counts` counts the whole log, whatever was selected; `open` counts `open` entries only.
+- An entry has its fields as in the file, in the order of the format; optional and
+  status-dependent fields that the entry does not have are absent. Two fields are computed:
+  `blocks`, the ids of the entries whose `blocked_by` lists this one (log order), and
+  `missing_files`, the paths of `files` that do not exist under the root (exact case).
+
+### `related`
+
+`offscope related [<path>…] [--diff[=<ref>]] [--staged] [--json]` names the entries – of every
+status, decisions included – whose `files` overlap the queried paths. Two paths overlap when they
+are equal or one is a directory that contains the other: `src` overlaps `src/a.ts`, `src/a` does
+not overlap `src/ab`. Paths are compared case-sensitively, as git does. The root itself (`.`)
+contains every path. The exit code is 0 whether or not anything matches.
+
+The queried paths come from:
+
+- **arguments** – relative to the working directory, absolute paths allowed; a backslash is read
+  as a separator on every platform (paths in the log never contain one); then made relative to the
+  root. A path outside the root matches nothing: it is named on stderr
+  (`Ignored "../x.ts": it is outside the directory of TODO.yaml.`) and listed in `outside`.
+- **`--diff[=<ref>]`** – the files that differ between `<ref>` (default `HEAD`) and the working
+  tree, staged or not, deleted ones included, plus the untracked files that are not ignored.
+  Renames count as a deletion and an addition, so both paths are queried. A ref is given only
+  with an equals sign (`--diff=main`); an argument after `--diff` is always a path. In a
+  repository without commits, `--diff` (with the default `HEAD`) takes every file in the index and
+  the untracked files.
+- **`--staged`** – the files whose staged content differs from `HEAD` (in a repository without
+  commits: every file in the index).
+
+Changed paths are limited to the root and relative to it; git runs without a shell in the
+directory of the log file. `--diff` and `--staged` exclude each other; paths combine with either.
+Usage errors (exit 2): no paths and neither option; both options; a ref that is empty, starts with
+`-` or does not name a commit; git not installed; the log file not inside a git work tree.
+
+Output: the table of [list](#list) with the decisions as their own group, and the summary line;
+no match: `No entries touch these paths.`, `No changed files.`, or – when every given path was
+outside the root – `No paths inside the directory of the log file.` `--json`:
+
+```json
+{
+  "file": "TODO.yaml",
+  "paths": ["src/app/export/export-button.component.ts"],
+  "outside": [],
+  "entries": [{ "id": "TODO-1", "...": "...", "matched_files": ["src/app/export/export-button.component.ts"] }]
+}
+```
+
+`paths` are the queried paths (root-relative, without duplicates); `entries` are
+[view model](#view-model) entries in log order, each with `matched_files` – its own paths that
+overlap a queried path.
+
+### `render`
+
+`offscope render --format md [-o <file>] [filters] [--all]` prints the selection as Markdown on
+stdout, or writes it to `-o`/`--output <file>` (relative to the working directory; UTF-8, LF,
+nothing on stdout). A missing parent directory or an unwritable file is exit 2; so is an output
+path that is the log file itself (same file, also through a link), which is never overwritten.
+`--format` is required; `md` is the only format so far (`html` follows in S4).
+
+The output is deterministic – the same log and options give the same bytes:
+
+```markdown
+# Out-of-scope findings
+
+2 open (1 blocked). 1 wontfix decision not shown; `offscope render --format md --all` includes it.
+
+## Open work
+
+| ID | Type | Severity | Status | Area | Title |
+| --- | --- | --- | --- | --- | --- |
+| TODO-1 | bug | medium | open | web | Export button stays enabled while an export is running |
+
+### TODO-1: Export button stays enabled while an export is running
+
+- Type: bug
+- Severity: medium
+- Status: open
+- Blocks: TODO-3
+- Area: web
+- Files: `src/app/export/export-button.component.ts`
+- Logged: 2026-12-01
+
+**Finding:** A second click starts a parallel export; both finish and the later one overwrites the download.
+
+**Trigger:** The next change to the export flow, or the first user report.
+
+**Notes:** Disable the button while the request is pending.
+```
+
+- The summary is the one of [list](#list); no entries: `No open entries.` / `No entries match.`
+- `## Open work` and `## Decisions (wontfix)` appear when they have entries; each has the table,
+  then one `###` section per entry.
+- The facts list shows `Status: blocked by TODO-1, TODO-2` for a blocked entry, `Blocks:` only when
+  the entry blocks others, `Files: none` for `[]`, and `(missing)` after a path that does not exist.
+- Text paragraphs, in this order when present: `Blocked because` (`blocked_reason`), `Resolution`,
+  `Finding`, `Trigger`, `Notes`.
+
+Entry text is untrusted and is escaped so that it renders as the text it is: the characters
+`` \ ` * _ [ ] < > | ~ & # $ `` get a backslash everywhere, and a `-`, `+`, `=` or `1.`/`1)` at
+the start of a line too – so no link, image, HTML, table cell, heading, list, emphasis or math can
+come from an entry. In free text, blank lines separate paragraphs, other line breaks become hard
+breaks (a `\` at the end of the line), and leading whitespace of a line is dropped (it would start
+a code block). Paths are code spans with a fence longer than any run of backticks in them. The
+characters that the tables escape (see [Exit codes and streams](#exit-codes-and-streams)) appear
+as `\uXXXX`. Not neutralised: GitHub's automatic references (`@name`, `#123`) and bare URLs, which
+render as links to what the text names.
+
+### JSON Schema
+
+`offscope schema` prints the JSON Schema of v1 (draft-07) on stdout; it needs no log file. The same
+schema is committed as `schema/offscope.v1.schema.json`. It is generated from the zod model that
+`check` uses, so the two cannot drift apart, and gives every key a description for editors.
+
+The schema covers the structure: the top-level keys, `version`, `id_prefix` and `next_id` values,
+and per entry the fields of each status (required, allowed, unknown), enums, ids, single-line
+`title` and `area`, non-blank text, the `YYYY-MM-DD` shape of `logged`. It does not cover what
+relates values or needs the outside world – references in `blocked_by`, ids against `next_id`,
+duplicates, prefixes, real calendar dates, the future, path syntax and existence, git history.
+`check` remains the authority. The schema has no `$id` yet.
 
 ## Writing the log
 
@@ -509,3 +728,13 @@ the reason.
 | 27 | R1-fix | The lock directory is per user (`offscope-<user>`, mode 0700) instead of a shared `offscope/locks`. | In a shared `/tmp` the first user's directory blocked every other user. |
 | 28 | R1-fix | Free text with control characters is written double-quoted, not as a block scalar (an exception to decision 12); it is not rejected. | YAML block scalars cannot hold control characters; rejecting them in `check` would be a format decision for the user. |
 | 29 | R1-fix | `npm test` runs vitest through `scripts/test.mjs`, which starts it from the real spelling of the working directory and of vitest's own path. | From a working directory spelled `c:\…`, vitest 5 loads modules twice and every test file fails; no configuration option avoids it. |
+| 30 | S3 | `list`, `related` and `render` refuse a log with errors (exit 1) and do not run the git baseline. Decided by the user. | The view model can promise typed entries; the baseline says nothing about the content and costs several git calls. |
+| 31 | S3 | The tables of `list` and `related` print entry text as written and escape only control, bidi and separator characters; their `--json` output is ASCII through `\uXXXX` escapes; Markdown is UTF-8. An exception to decision 5. Decided by the user. | Escaped titles are hard to read; JSON escapes are lossless and survive any console encoding; Markdown is pasted, not printed. |
+| 32 | S3 | `--diff` takes its ref only after an equals sign (`--diff=main`); the plan writes `--diff [<ref>]`. Decided by the user. | With an optional separate value, `related --diff src/a.ts` would be ambiguous. |
+| 33 | S3 | Without `--all`, `wontfix` entries are still shown when `--status wontfix` or `--id` asks for them. | Hiding an entry the user named would only confuse. |
+| 34 | S3 | `list --json` includes the decisions without `--all` but applies the other filters; `counts` always count the whole log. | Plan §8 says "--json always contains every entry"; a filter that is ignored would be surprising. |
+| 35 | S3 | `--diff` and `--staged` exclude each other; `related` with no paths and neither option is a usage error. In a repository without commits, `--diff` takes every file in the index. | `--diff` already contains the staged changes; an empty query is a mistake; "against HEAD" has no other meaning without a HEAD. |
+| 36 | S3 | `add` notes shared paths with the same overlap rule as `related` (equal, or one contains the other), not only equal paths. | One matching rule; a finding about a directory and one about a file in it are likely duplicates. |
+| 37 | S3 | The JSON Schema targets draft-07 and carries a description for every key. | The draft editors (yaml-language-server) support most widely; descriptions show on hover. |
+| 38 | S3 | `render -o` refuses the log file itself as its output. | One mistyped argument would otherwise replace the log with its rendering. |
+| 39 | S3 | `schema/` is excluded from prettier. | The file is generated by `offscope schema`, whose two-space JSON prettier would reflow; the sync test compares it byte for byte. |
