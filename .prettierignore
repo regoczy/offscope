@@ -1,0 +1,6 @@
+dist/
+coverage/
+package-lock.json
+# Markdown is not formatted: prettier pads every table cell, which turns each edit of a wide
+# table into a whole-table diff.
+*.md

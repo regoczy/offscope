@@ -1,0 +1,38 @@
+# Out-of-scope findings log, managed by offscope.
+# Add: `offscope add` · Fixed: `offscope resolve <id>` · After hand edits: `offscope check`
+# There is no "done" status: resolving an entry deletes it (git history is the record).
+version: 1
+next_id: 3
+todos:
+  - id: TODO-1
+    title: The bundled CLI is about 1 MB, mostly zod
+    type: improvement
+    status: open
+    severity: low
+    area: build
+    files:
+      - scripts/build.mjs
+    finding: >-
+      dist/offscope.mjs is about 1 MB unminified; most of it is zod, of which check uses only a few
+      string, enum and array schemas. Install size and the start-up time of every hook call grow
+      with it.
+    trigger: S7 (packaging), or when hook start-up time is measured in S6.
+    notes: >-
+      Measure first. Options: minify the bundle, or import from zod/mini; the JSON Schema
+      generation of S3 must keep working.
+    logged: 2026-12-13
+  - id: TODO-2
+    title: Cycle detection recurses once per entry in a blocked_by chain
+    type: improvement
+    status: open
+    severity: low
+    area: core
+    files:
+      - src/core/validate.ts
+    finding: >-
+      stronglyConnected and cyclePath are recursive, so a blocked_by chain of many thousands of
+      entries could exceed the call stack and end check with an internal error instead of
+      diagnostics. Realistic logs are far below that.
+    trigger: R1 (hostile and very large files are on its attack list).
+    notes: Rewrite both with an explicit stack, and add a test with a 20 000-entry chain.
+    logged: 2026-12-13

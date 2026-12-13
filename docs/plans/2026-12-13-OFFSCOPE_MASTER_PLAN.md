@@ -1,7 +1,7 @@
 # offscope – Master Implementation Plan
 
 - **Date:** 2026-12-13
-- **Status:** Design agreed. Implementation not started – see the [progress table](#progress-table).
+- **Status:** Implementation in progress – see the [progress table](#progress-table).
 - **What it is:** a stack-agnostic tool for the out-of-scope findings log (`TODO.yaml`) that AI coding
   sessions keep while working on something else: one format, one CLI, one Claude Code plugin.
 - **Distribution:** a public npm package named `offscope`; source in a public GitHub repository.
@@ -412,7 +412,7 @@ merge `check` reports the duplicate, and one entry is renumbered by hand.
 
 | Step | Title | Kind | Depends on | Done |
 |---|---|---|---|---|
-| S1 | Scaffold, spec, `check`, `init`, CI | build | – | ☐ |
+| S1 | Scaffold, spec, `check`, `init`, CI | build | – | ☑ |
 | S2 | Write path: `add`, `resolve` | build | S1 | ☐ |
 | R1 | Review: data integrity (S1–S2) | review | S2 | ☐ |
 | R1-fix | Fix pass for R1 | fix | R1 | ☐ |

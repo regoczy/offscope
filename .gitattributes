@@ -1,0 +1,4 @@
+# Keep LF in every checkout, including Windows with core.autocrlf=true, so that formatting
+# checks and byte-level tests see the same files everywhere. CRLF test inputs are generated
+# by the tests, never stored.
+* text=auto eol=lf
