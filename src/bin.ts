@@ -1,15 +1,24 @@
 /** The executable: runs the CLI with the real process environment. */
 import { main } from './cli';
 
+// A reader that goes away (`offscope check --json | head -2`) makes writes fail with EPIPE.
+// Nothing can be reported then – the output channel is gone – so such errors end the output
+// quietly instead of crashing with a stack trace; the exit code stays the command's.
+for (const stream of [process.stdout, process.stderr]) {
+  stream.on('error', () => {
+    // Ignored: see above.
+  });
+}
+
 const write = (stream: NodeJS.WriteStream) => (text: string) => {
-  stream.write(text);
+  if (!stream.destroyed) stream.write(text);
 };
 
-async function readStdin(): Promise<string | null> {
+async function readStdin(): Promise<Uint8Array | null> {
   if (process.stdin.isTTY) return null;
   const chunks: Buffer[] = [];
   for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
-  return Buffer.concat(chunks).toString('utf8');
+  return Buffer.concat(chunks);
 }
 
 process.exitCode = await main(process.argv.slice(2), {

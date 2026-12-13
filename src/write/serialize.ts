@@ -4,7 +4,8 @@
  * lists as block lists or `[]`. Scalars are written by the yaml library, which quotes whatever
  * would not read back as the same string.
  */
-import { Document, isMap, isScalar } from 'yaml';
+import { Document, isMap, isScalar, visit } from 'yaml';
+import type { DocumentOptions, SchemaOptions } from 'yaml';
 import { FIELD_ORDER } from '../core/model';
 import type { FieldName } from '../core/model';
 
@@ -33,14 +34,46 @@ export function orderedKeys(entry: Record<string, unknown>): string[] {
   return [...known, ...keys.filter((k) => !(FIELD_ORDER as readonly string[]).includes(k))];
 }
 
+/**
+ * Text that a single-quoted scalar can hold as it is: no line break and no character that YAML
+ * writes as an escape (control characters, lone surrogates, byte order mark and non-characters).
+ */
+const SINGLE_QUOTABLE =
+  /^(?:[\t\x20-\x7e\x85\xa0-\ud7ff\ue000-\ufefe\uff00-\ufffd]|[\ud800-\udbff][\udc00-\udfff])*$/;
+
+/** Whether the yaml library writes `value` quoted rather than plain, with `options`. */
+function needsQuotes(value: string, options: DocumentOptions & SchemaOptions): boolean {
+  return /^['"]/.test(new Document(value, options).toString({ lineWidth: 0 }));
+}
+
+/**
+ * Document options for a field. Strings are written so that YAML 1.1 readers read them as text
+ * too (`compat`): `yes`, `12:30` and `1_000` are quoted. `logged` is exempt – it is a plain date by
+ * design, which a 1.1 reader takes for a timestamp.
+ */
+function documentOptions(key: string): DocumentOptions & SchemaOptions {
+  return { version: '1.2', compat: key === 'logged' ? null : 'yaml-1.1' };
+}
+
 /** One field as YAML lines (LF), at column 0. */
 function fieldLines(key: string, value: unknown, style: EntryStyle, column: number): string[] {
-  const doc = new Document({ [key]: value }, { version: '1.2' });
+  const options = documentOptions(key);
+  const doc = new Document({ [key]: value }, options);
   const block = TEXT_FIELDS.includes(key as FieldName) && typeof value === 'string';
   if (block && isMap(doc.contents)) {
     const scalar = doc.contents.items[0]?.value;
     if (isScalar(scalar)) scalar.type = value.includes('\n') ? 'BLOCK_LITERAL' : 'BLOCK_FOLDED';
   }
+  // Quote style as prettier writes it: text that contains a double quote goes in single quotes.
+  // The yaml library picks double quotes (with \") when the text has both kinds of quote.
+  visit(doc, {
+    Scalar(_, node) {
+      const text = node.value;
+      if (node.type?.startsWith('BLOCK') || typeof text !== 'string') return;
+      if (!text.includes('"') || !text.includes("'") || !SINGLE_QUOTABLE.test(text)) return;
+      if (needsQuotes(text, options)) node.type = 'QUOTE_SINGLE';
+    },
+  });
   const text = doc.toString({
     // Only block scalars are folded; a title stays on one line however long it is.
     lineWidth: block ? Math.max(LINE_WIDTH - column, 20) : 0,

@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { runCli } from '../helpers/cli';
@@ -30,7 +30,12 @@ async function json(dir: string, ...args: string[]) {
     code: result.code,
     stderr: result.stderr,
     body: JSON.parse(result.stdout || 'null') as {
-      baseline: { ref: string | null; checked: boolean; reason: string | null };
+      baseline: {
+        ref: string | null;
+        commit: string | null;
+        checked: boolean;
+        reason: string | null;
+      };
       diagnostics: { code: string; entry: string | null }[];
     } | null,
   };
@@ -51,7 +56,12 @@ describe('the git baseline', () => {
     writeFileSync(join(dir, 'TODO.yaml'), log(6, ['TODO-4', 'TODO-5']));
     const { code, body } = await json(dir);
     expect(code).toBe(0);
-    expect(body?.baseline).toEqual({ ref: 'HEAD', checked: true, reason: null });
+    expect(body?.baseline).toEqual({
+      ref: 'HEAD',
+      commit: git(dir, ['rev-parse', 'HEAD']).trim(),
+      checked: true,
+      reason: null,
+    });
   });
 
   it('reports a lowered next_id', async () => {
@@ -79,6 +89,7 @@ describe('the git baseline', () => {
     expect(code).toBe(0);
     expect(body?.baseline).toEqual({
       ref: 'HEAD',
+      commit: null,
       checked: false,
       reason: 'not inside a git work tree',
     });
@@ -129,7 +140,12 @@ describe('the git baseline', () => {
     writeFileSync(join(dir, 'TODO.yaml'), log(2, ['TODO-1']));
     const { code, body } = await json(dir, '--no-git');
     expect(code).toBe(0);
-    expect(body?.baseline).toEqual({ ref: null, checked: false, reason: 'disabled with --no-git' });
+    expect(body?.baseline).toEqual({
+      ref: null,
+      commit: null,
+      checked: false,
+      reason: 'disabled with --no-git',
+    });
   });
 
   it('compares against --base', async () => {
@@ -142,7 +158,12 @@ describe('the git baseline', () => {
     expect((await json(dir)).code).toBe(1);
     const { code, body } = await json(dir, '--base', 'target');
     expect(code).toBe(0);
-    expect(body?.baseline).toEqual({ ref: 'target', checked: true, reason: null });
+    expect(body?.baseline).toEqual({
+      ref: 'target',
+      commit: git(dir, ['rev-parse', 'target']).trim(),
+      checked: true,
+      reason: null,
+    });
   });
 
   it('rejects a --base that does not name a commit', async () => {
@@ -180,5 +201,74 @@ describe('the git baseline', () => {
     const { code, body } = await json(dir);
     expect(code).toBe(0);
     expect(body?.baseline.checked).toBe(true);
+  });
+});
+
+describe('the git baseline with --base (R1 regressions)', () => {
+  /** main: TODO-1, TODO-2 (next_id 3); feature is cut here. main then adds TODO-3 and resolves TODO-1. */
+  function branchedRepo(): string {
+    const dir = tempDir();
+    initRepo(dir);
+    writeFileSync(join(dir, 'TODO.yaml'), log(3, ['TODO-1', 'TODO-2']));
+    commitAll(dir, 'log');
+    git(dir, ['branch', 'feature']);
+    writeFileSync(join(dir, 'TODO.yaml'), log(4, ['TODO-2', 'TODO-3']));
+    commitAll(dir, 'progress on main');
+    git(dir, ['checkout', '--quiet', 'feature']);
+    return dir;
+  }
+
+  it('compares with the merge base, so a branch behind its target passes (F4)', async () => {
+    const dir = branchedRepo();
+    const { code, body } = await json(dir, '--base', 'main');
+    expect(body?.diagnostics).toEqual([]);
+    expect(code).toBe(0);
+    expect(body?.baseline).toEqual({
+      ref: 'main',
+      commit: git(dir, ['merge-base', 'main', 'HEAD']).trim(),
+      checked: true,
+      reason: null,
+    });
+  });
+
+  it('still reports a next_id lowered on the branch itself (F4)', async () => {
+    const dir = branchedRepo();
+    writeFileSync(join(dir, 'TODO.yaml'), log(2, ['TODO-1']));
+    const { code, body } = await json(dir, '--base', 'main');
+    expect(code).toBe(1);
+    expect(body?.diagnostics.map((d) => d.code)).toEqual(['baseline-next-id-lowered']);
+    const human = await runCli(['check', '--base', 'main'], dir, gitEnv());
+    expect(human.stderr).toContain('lower than 3 at the merge base with main');
+  });
+
+  it('is a usage error when the ref has no common history with HEAD (F4)', async () => {
+    const dir = committedRepo();
+    git(dir, ['checkout', '--quiet', '--orphan', 'unrelated']);
+    commitAll(dir, 'unrelated history');
+    git(dir, ['checkout', '--quiet', 'main']);
+    const result = await check(dir, '--base', 'unrelated');
+    expect(result.code).toBe(2);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toContain('have no common history');
+  });
+
+  it('is a usage error outside a work tree, not a silent skip (F13)', async () => {
+    const dir = tempDir();
+    writeFileSync(join(dir, 'TODO.yaml'), log(1, []));
+    const result = await check(dir, '--base', 'main');
+    expect(result.code).toBe(2);
+    expect(result.stderr).toBe(
+      'offscope: --base main: the log file is not inside a git work tree; the git comparison cannot run.\n',
+    );
+  });
+
+  it('finds a tracked TODO.yaml named in another case with --file (F13)', async () => {
+    const dir = committedRepo();
+    writeFileSync(join(dir, 'probe-CASE'), '');
+    if (!existsSync(join(dir, 'probe-case'))) return; // only on a case-insensitive file system
+    writeFileSync(join(dir, 'TODO.yaml'), log(2, ['TODO-1']));
+    const { code, body } = await json(dir, '--file', 'todo.yaml');
+    expect(body?.baseline.checked).toBe(true);
+    expect(code).toBe(1);
   });
 });

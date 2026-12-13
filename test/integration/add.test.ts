@@ -1,7 +1,8 @@
-import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as prettier from 'prettier';
 import { describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
 import { emptyLog } from '../../src/core/template';
 import { runCli } from '../helpers/cli';
 import { commitAll, git, gitEnv, initRepo } from '../helpers/git';
@@ -256,5 +257,87 @@ describe('offscope add', () => {
     expect(
       text.split('\n').every((line, i, all) => i === all.length - 1 || line.endsWith('\r')),
     ).toBe(true);
+  });
+});
+
+describe('offscope add (R1 regressions)', () => {
+  it('refuses a status without a value instead of making it open (F18)', async () => {
+    const dir = project();
+    const result = await runCli(['add'], dir, {}, `${INPUT}status:\n`);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain('stdin: error: "status" is empty');
+    expect(read(dir)).toBe(emptyLog());
+  });
+
+  it('refuses input that is not UTF-8 (F1)', async () => {
+    const dir = project();
+    const input = Buffer.concat([
+      Buffer.from(INPUT),
+      Buffer.from('notes: caf'),
+      Buffer.from([0xe9, 0x0a]),
+    ]);
+    const result = await runCli(['add'], dir, {}, input);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toBe(
+      'offscope: stdin is not valid UTF-8 (line 9); write the entry as UTF-8 text. Nothing was added.\n',
+    );
+    expect(read(dir)).toBe(emptyLog());
+  });
+
+  it('refuses a log that is not UTF-8 and leaves its bytes as they are (F1)', async () => {
+    const bytes = Buffer.concat([
+      Buffer.from('# caf'),
+      Buffer.from([0xe9]),
+      Buffer.from('\nversion: 1\nnext_id: 1\ntodos: []\n'),
+    ]);
+    const dir = project();
+    writeFileSync(join(dir, 'TODO.yaml'), bytes);
+    const result = await runCli(['add'], dir, {}, INPUT);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain('TODO.yaml:1: error: the file is not valid UTF-8');
+    expect(readFileSync(join(dir, 'TODO.yaml')).equals(bytes)).toBe(true);
+  });
+
+  it('keeps a byte order mark and every other byte outside the edit', async () => {
+    const log = `\uFEFF# Caf\u00e9 \u00b7 header\n${emptyLog().split('\n').slice(3).join('\n')}`;
+    const dir = project(log);
+    expect((await runCli(['add'], dir, {}, INPUT)).code).toBe(0);
+    const after = readFileSync(join(dir, 'TODO.yaml'));
+    expect(after.subarray(0, 3)).toEqual(Buffer.from([0xef, 0xbb, 0xbf]));
+    expect(
+      after
+        .toString('utf8')
+        .startsWith(log.replace('next_id: 1', 'next_id: 2').replace(/todos: \[\]\n$/, 'todos:\n')),
+    ).toBe(true);
+  });
+
+  it('escapes what the YAML parser quotes from the input (F5)', async () => {
+    const dir = project();
+    const result = await runCli(['add'], dir, {}, 'x: >\u001b[2J\u001b[31mPWN\n');
+    expect(result.code).toBe(1);
+    expect(result.stderr).toMatch(/^offscope: stdin is not valid YAML or JSON/);
+    expect(result.stderr).toMatch(/^[\x20-\x7e\n]*$/);
+    expect(result.stderr).toContain('\\u001b[2J');
+  });
+
+  it('names the field when the input cannot be written to read back as given (F19)', async () => {
+    const dir = project();
+    const input = JSON.stringify({
+      ...parse(INPUT),
+      finding: 'Pasted \u001b[31moutput\n \nwith a line of one space',
+    });
+    const result = await runCli(['add'], dir, {}, input);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain('cannot add the entry: its field "finding" cannot be written');
+    expect(read(dir)).toBe(emptyLog());
+  });
+
+  it('writes a date that check accepts in every time zone (F3)', async () => {
+    const dir = project();
+    // UTC+14 and UTC-12: their local dates always differ by one or two days.
+    const added = await runCli(['add'], dir, { TZ: 'Pacific/Kiritimati' }, INPUT);
+    expect(added.code).toBe(0);
+    const checked = await runCli(['check', '--strict'], dir, { TZ: 'Etc/GMT+12' });
+    expect(checked).toMatchObject({ code: 0, stderr: '' });
   });
 });

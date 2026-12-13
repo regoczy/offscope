@@ -2,6 +2,7 @@
  * A line model of a text, for line-based edits that leave every other byte as it is. Lines keep
  * their own terminators, so LF, CRLF and a missing final newline survive untouched.
  */
+import { LayoutError } from './errors';
 
 export class Lines {
   /** Offset of the first character of every line. */
@@ -84,7 +85,10 @@ export interface TextEdit {
   text: string;
 }
 
-/** Applies edits that do not overlap (insertions at the same offset keep their order). */
+/**
+ * Applies edits that do not overlap (insertions at the same offset keep their order). Overlapping
+ * edits mean a layout the editing code did not foresee: refused, never applied.
+ */
 export function applyEdits(text: string, edits: readonly TextEdit[]): string {
   const sorted = edits
     .map((edit, order) => ({ edit, order }))
@@ -92,7 +96,7 @@ export function applyEdits(text: string, edits: readonly TextEdit[]): string {
   let result = '';
   let cursor = 0;
   for (const { edit } of sorted) {
-    if (edit.start < cursor) throw new Error('overlapping edits');
+    if (edit.start < cursor) throw new LayoutError('the edits overlap in this layout');
     result += text.slice(cursor, edit.start) + edit.text;
     cursor = edit.end;
   }

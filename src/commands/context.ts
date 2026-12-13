@@ -5,8 +5,8 @@ export interface CommandContext {
   now: Date;
   out: (text: string) => void;
   err: (text: string) => void;
-  /** All of standard input, or null when it is a terminal (nothing was piped in). */
-  readStdin: () => Promise<string | null>;
+  /** All of standard input as bytes, or null when it is a terminal (nothing was piped in). */
+  readStdin: () => Promise<Uint8Array | null>;
 }
 
 export interface CommandOptions {

@@ -2,7 +2,19 @@ import { describe, expect, it } from 'vitest';
 import { checkLog } from '../../src/core/check';
 import { parseLog } from '../../src/core/document';
 import { LayoutError } from '../../src/write/layout';
+import { addEntry } from '../../src/write/add';
 import { resolveEntries } from '../../src/write/resolve';
+
+const NEW_FIELDS = {
+  title: 'New',
+  type: 'bug',
+  status: 'open',
+  severity: 'low',
+  area: 'web',
+  files: [],
+  finding: 'F.',
+  trigger: 'T.',
+};
 
 const TODAY = '2026-12-13';
 
@@ -39,7 +51,7 @@ function run(text: string, ids: string[]) {
   expect(parsed.ok && parsed.value).toEqual(result.expected);
   const check = checkLog({
     text: result.text,
-    today: TODAY,
+    latestDate: TODAY,
     pathExists: () => true,
     base: { kind: 'skipped', ref: null, reason: 'test' },
   });
@@ -176,6 +188,40 @@ const GOLDEN: { name: string; ids: string[]; before: string; after: string }[] =
     ),
     after: LOG(E('TODO-2')),
   },
+  // R1 F2 and F15: what follows the last entry stays after the list.
+  {
+    name: 'the last entry, followed by a comment at the column of its "-"',
+    ids: ['TODO-2'],
+    before: LOG(`${E('TODO-1')}${E('TODO-2')}  # more to come\n`),
+    after: LOG(`${E('TODO-1')}  # more to come\n`),
+  },
+  {
+    name: 'the last entry before a document end marker',
+    ids: ['TODO-2'],
+    before: LOG(`${E('TODO-1')}${E('TODO-2')}...\n`),
+    after: LOG(`${E('TODO-1')}...\n`),
+  },
+  // R1 F16: blank lines when a kept comment sits between deleted entries.
+  {
+    name: 'three entries, a comment between the first two (one blank line between entries)',
+    ids: ['TODO-1', 'TODO-2', 'TODO-3'],
+    before: LOG(`${E('TODO-1')}\n# about TODO-2\n${E('TODO-2')}\n${E('TODO-3')}\n${E('TODO-4')}`),
+    after: LOG(`# about TODO-2\n\n${E('TODO-4')}`),
+  },
+  {
+    name: 'three entries, a comment between the first two (two blank lines between entries)',
+    ids: ['TODO-1', 'TODO-2', 'TODO-3'],
+    before: LOG(
+      `${E('TODO-1')}\n\n# about TODO-2\n${E('TODO-2')}\n\n${E('TODO-3')}\n\n${E('TODO-4')}`,
+    ),
+    after: LOG(`# about TODO-2\n\n\n${E('TODO-4')}`),
+  },
+  {
+    name: 'every entry of a file without a final newline, a comment between them',
+    ids: ['TODO-1', 'TODO-2'],
+    before: LOG(`${E('TODO-1')}\n# about TODO-2\n${E('TODO-2')}`).slice(0, -1),
+    after: 'version: 1\nnext_id: 10\ntodos: []\n# about TODO-2',
+  },
   {
     name: 'a wontfix entry',
     ids: ['TODO-1'],
@@ -207,6 +253,16 @@ describe('resolveEntries', () => {
       { kind: 'unblocked', id: 'TODO-2', removed: ['TODO-1'] },
       { kind: 'still-blocked', id: 'TODO-4', removed: ['TODO-1'], remaining: ['TODO-3'] },
     ]);
+  });
+
+  it('leaves a log that add can extend after the last entry was resolved (R1 F2)', () => {
+    for (const comment of ['  # about TODO-2\n', '\n  # about TODO-2\n']) {
+      const before = LOG(`${E('TODO-1')}${comment}${E('TODO-2')}`);
+      const resolved = run(before, ['TODO-2']).text;
+      const added = addEntry(resolved, NEW_FIELDS, TODAY);
+      expect(added.text.indexOf('id: TODO-10')).toBeLessThan(added.text.indexOf('# about TODO-2'));
+      expect(parseLog(added.text).ok).toBe(true);
+    }
   });
 
   it('refuses edits that cannot be made line by line', () => {

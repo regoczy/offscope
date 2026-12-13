@@ -1,4 +1,6 @@
+import * as prettier from 'prettier';
 import { describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
 import { checkLog } from '../../src/core/check';
 import { parseLog } from '../../src/core/document';
 import { emptyLog } from '../../src/core/template';
@@ -65,7 +67,7 @@ function run(text: string, fields: Record<string, unknown> = FIELDS) {
   expect(parsed.ok && parsed.value).toEqual(result.expected);
   const check = checkLog({
     text: result.text,
-    today: TODAY,
+    latestDate: TODAY,
     pathExists: () => true,
     base: { kind: 'skipped', ref: null, reason: 'test' },
   });
@@ -136,6 +138,59 @@ const GOLDEN: { name: string; before: string; after: string; id?: string }[] = [
     name: 'a byte order mark',
     before: '\uFEFFversion: 1\nnext_id: 1\ntodos: []\n',
     after: `\uFEFFversion: 1\nnext_id: 2\ntodos:\n${newEntry('TODO-1')}`,
+  },
+  // R1 F2: a comment after the last entry at the column of the "-" stays after the list.
+  {
+    name: 'a comment after the last entry at the column of its "-"',
+    before: `version: 1\nnext_id: 2\ntodos:\n${OLD('TODO-1')}  # more to come\n`,
+    after: `version: 1\nnext_id: 3\ntodos:\n${OLD('TODO-1')}${newEntry('TODO-2')}  # more to come\n`,
+    id: 'TODO-2',
+  },
+  {
+    name: 'a blank line and a comment at the column of the "-" after the last entry',
+    before: `version: 1\nnext_id: 2\ntodos:\n${OLD('TODO-1')}\n  # more to come\n`,
+    after: `version: 1\nnext_id: 3\ntodos:\n${OLD('TODO-1')}${newEntry('TODO-2')}\n  # more to come\n`,
+    id: 'TODO-2',
+  },
+  {
+    name: 'a comment at the end of a files list',
+    before: `version: 1\nnext_id: 2\ntodos:\n${OLD('TODO-1').replace('files: []', 'files:\n      - src/b.ts\n      # more to come')}`,
+    after: `version: 1\nnext_id: 3\ntodos:\n${OLD('TODO-1').replace('files: []', 'files:\n      - src/b.ts\n      # more to come')}${newEntry('TODO-2')}`,
+    id: 'TODO-2',
+  },
+  {
+    name: 'a comment at the end of a block blocked_by list',
+    before: `version: 1\nnext_id: 3\ntodos:\n${OLD('TODO-1')}${OLD('TODO-2').replace('status: open', 'status: blocked\n    blocked_by:\n      - TODO-1\n      # and maybe more\n    blocked_reason: Waits.')}`,
+    after: `version: 1\nnext_id: 4\ntodos:\n${OLD('TODO-1')}${OLD('TODO-2').replace('status: open', 'status: blocked\n    blocked_by:\n      - TODO-1\n      # and maybe more\n    blocked_reason: Waits.')}${newEntry('TODO-3')}`,
+    id: 'TODO-3',
+  },
+  // R1 F7: an empty todos value that is not on the key's line.
+  {
+    name: '"[]" on the line below "todos:"',
+    before: 'version: 1\nnext_id: 1\ntodos:\n  []\n',
+    after: `version: 1\nnext_id: 2\ntodos:\n${newEntry('TODO-1')}`,
+  },
+  {
+    name: '"null" on the line below "todos:", with a comment on the key line',
+    before: 'version: 1\nnext_id: 1\ntodos: # none yet\n  null\n',
+    after: `version: 1\nnext_id: 2\ntodos: # none yet\n${newEntry('TODO-1')}`,
+  },
+  {
+    name: '"[" on the key line and "]" on the next',
+    before: 'version: 1\nnext_id: 1\ntodos: [\n]\n',
+    after: `version: 1\nnext_id: 2\ntodos:\n${newEntry('TODO-1')}`,
+  },
+  {
+    name: '"[]" below "todos:" without a final newline',
+    before: 'version: 1\nnext_id: 1\ntodos:\n  []',
+    after: `version: 1\nnext_id: 2\ntodos:\n${newEntry('TODO-1')}`.slice(0, -1),
+  },
+  // R1 F15: a document end marker is not part of the last entry.
+  {
+    name: 'a document end marker after the list',
+    before: `version: 1\nnext_id: 2\ntodos:\n${OLD('TODO-1')}...\n# after the document\n`,
+    after: `version: 1\nnext_id: 3\ntodos:\n${OLD('TODO-1')}${newEntry('TODO-2')}...\n# after the document\n`,
+    id: 'TODO-2',
   },
   {
     name: 'a custom id prefix',
@@ -235,6 +290,42 @@ describe('addEntry', () => {
     expect(() => addEntry('{version: 1, next_id: 1, todos: []}\n', FIELDS, TODAY)).toThrow(
       LayoutError,
     );
+  });
+
+  it('refuses an empty todos value that shares its line with other text', () => {
+    expect(() => addEntry('version: 1\nnext_id: 1\ntodos:\n  [] # odd\n', FIELDS, TODAY)).toThrow(
+      LayoutError,
+    );
+  });
+
+  it.each([
+    ['yes', '"yes"'],
+    ['On', '"On"'],
+    ['12:30', '"12:30"'],
+    ['1_000', '"1_000"'],
+    ['2026-12-13', '"2026-12-13"'],
+    ['plain words', 'plain words'],
+  ])('quotes %j where a YAML 1.1 reader would not read text (R1 F20)', (title, written) => {
+    const result = run(emptyLog(), { ...FIELDS, title, area: title });
+    expect(result.text).toContain(`    title: ${written}\n`);
+    expect(result.text).toContain(`    area: ${written}\n`);
+    const asYaml11 = parse(result.text, { version: '1.1' }) as { todos: Record<string, unknown>[] };
+    expect(asYaml11.todos[0]?.title).toBe(title);
+    expect(result.text).toContain(`    logged: ${TODAY}\n`);
+  });
+
+  it.each(["it's 'a' \"x\": y", 'say "hi": now', "a: it's", '"quoted" start', "'single' start"])(
+    'quotes %j as prettier does (R1 F19)',
+    async (title) => {
+      const result = run(emptyLog(), { ...FIELDS, title, files: [title.replace(/[:'" ]/g, '_')] });
+      expect(await prettier.format(result.text, { parser: 'yaml' })).toBe(result.text);
+    },
+  );
+
+  it('writes free text with a control character double-quoted, so that it reads back (R1 F19)', () => {
+    const finding = 'Output was \u001b[31mred\u001b[0m.';
+    const result = run(emptyLog(), { ...FIELDS, finding });
+    expect(result.text).toContain('    finding: "Output was \\e[31mred\\e[0m."\n');
   });
 
   it('keeps unknown input fields, so that check reports them', () => {

@@ -70,7 +70,7 @@ function log(entries: string[], header = 'version: 1\nnext_id: 10\n'): string {
 }
 
 function run(text: string, pathExists = (p: string) => EXISTING.has(p)) {
-  return validateLog({ text, today: TODAY, pathExists });
+  return validateLog({ text, latestDate: TODAY, pathExists });
 }
 
 /** [code, subject] pairs, in output order. */
@@ -179,6 +179,17 @@ const CASES: Case[] = [
     name: `next_id ${value || 'empty'}`,
     text: `version: 1\nnext_id: ${value}\ntodos: []\n`,
     expected: [['next-id-invalid', null]] as [Code, null][],
+  })),
+  // R1 F17: one canonical spelling for the numbers the writer edits as text.
+  ...['0x10', '1e1', '016', '+5', '10.0'].map((value) => ({
+    name: `next_id spelled ${value}`,
+    text: `version: 1\nnext_id: ${value}\ntodos: []\n`,
+    expected: [['next-id-invalid', null]] as [Code, null][],
+  })),
+  ...['1.0', '0x1', '+1', '01'].map((value) => ({
+    name: `version spelled ${value}`,
+    text: `version: ${value}\nnext_id: 1\ntodos: []\n`,
+    expected: [['version-invalid', null]] as [Code, null][],
   })),
   ...['{}', '3', 'text'].map((value) => ({
     name: `todos ${value}`,
@@ -488,11 +499,69 @@ describe('validateLog', () => {
     const text = log([
       entry('TODO-1', { type: '"bug\\n\\u001b[31mred\\u00e9"', files: '["a\\tb", "\\u202e"]' }),
     ]);
-    for (const d of run(text).diagnostics) {
+    // R1 F5: a document that does not parse, whose parser message quotes the hostile line.
+    const unparsable = 'version: 1\nx: >\u001b[2J\u001b[31mPWN \u00e9\nnext_id: 1\ntodos: []\n';
+    const diagnostics = [...run(text).diagnostics, ...run(unparsable).diagnostics];
+    expect(run(unparsable).diagnostics.map((d) => d.code)).toEqual(['yaml-invalid']);
+    for (const d of diagnostics) {
       expect(d.message).toMatch(/^[\x20-\x7e]+$/);
       expect(d.remedy).toMatch(/^[\x20-\x7e]+$/);
     }
   });
+
+  it('names an alias explosion as such, without pointing at a line', () => {
+    const bomb = CASES.find((c) => c.name === 'an alias explosion')?.text ?? '';
+    const [d] = run(bomb).diagnostics;
+    expect(d?.message).toBe(
+      'the file is not valid YAML: its aliases expand to too many nodes (at most 100 alias expansions).',
+    );
+    expect(d?.line).toBeNull();
+    expect(d?.remedy).not.toContain('at that line');
+  });
+
+  it('reports a file that is not UTF-8 and nothing else', () => {
+    const result = validateLog({
+      text: '',
+      encoding: { utf16: false, line: 3 },
+      latestDate: TODAY,
+      pathExists: () => true,
+    });
+    expect(result.diagnostics.map((d) => [d.code, d.line])).toEqual([['encoding-invalid', 3]]);
+    expect(result.counts).toBeNull();
+    const utf16 = validateLog({
+      text: '',
+      encoding: { utf16: true, line: null },
+      latestDate: TODAY,
+      pathExists: () => true,
+    });
+    expect(utf16.diagnostics[0]?.message).toContain('UTF-16');
+  });
+
+  it('accepts a date after the local date as long as it is not after the latest date anywhere', () => {
+    // R1 F3: TODAY is the latest date anywhere here; an entry logged on it passes even where the
+    // local date is still the day before, and one day later fails.
+    expect(summary(log([entry('TODO-1', { logged: TODAY })]))).toEqual([]);
+    const [d] = run(log([entry('TODO-1', { logged: '2026-12-14' })])).diagnostics;
+    expect(d?.message).toBe(
+      '"logged" is 2026-12-14, which is after today\'s date anywhere (2026-12-13).',
+    );
+  });
+
+  it('handles a blocked_by chain and a cycle of 20 000 entries without overflowing the stack', () => {
+    const count = 20_000;
+    const big = (cyclic: boolean) =>
+      log(
+        Array.from({ length: count }, (_, i) => {
+          const next = i + 2 <= count ? i + 2 : cyclic ? 1 : null;
+          return entry(`TODO-${i + 1}`, next === null ? {} : blocked(`[TODO-${next}]`));
+        }),
+        `version: 1\nnext_id: ${count + 1}\n`,
+      );
+    expect(summary(big(false))).toEqual([]);
+    const cycle = run(big(true)).diagnostics;
+    expect(cycle.map((d) => [d.code, d.entry])).toEqual([['blocked-by-cycle', 'TODO-1']]);
+    expect(cycle[0]?.message).toContain('TODO-10 -> ... (20000 entries in all) -> TODO-1.');
+  }, 60_000);
 
   it('gives every diagnostic a message and a remedy that end with punctuation', () => {
     const all = CASES.flatMap(({ text }) => run(text).diagnostics);

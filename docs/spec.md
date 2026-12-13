@@ -5,7 +5,7 @@ This document is normative: it describes what offscope does. Where it and the
 deliberate deviation from the plan is listed under [Decisions](#decisions). Each slice updates it for
 the behaviour it adds or changes.
 
-- **Implemented:** `init`, `check` (S1) · `add`, `resolve` (S2).
+- **Implemented:** `init`, `check` (S1) · `add`, `resolve` (S2) · fixes of the R1 review (R1-fix).
 - **Planned:** `list`, `related`, `schema`, `render --format md` (S3) ·
   `render --format html`, `view` (S4) · `history` (S5) · `guide`, `hook` (S6).
 
@@ -56,17 +56,18 @@ todos:
     logged: 2026-12-09
 ```
 
-The file is YAML 1.2 (core schema), UTF-8, one document. LF and CRLF line endings are both
-accepted; a leading byte order mark is ignored. Anchors and aliases are resolved (at most 100 alias
+The file is YAML 1.2 (core schema), UTF-8, one document. Bytes that are not UTF-8 are an error
+(`encoding-invalid`), never replaced, so an edit cannot change bytes it does not touch. LF and CRLF
+line endings are both accepted; a leading byte order mark is ignored. Anchors and aliases are resolved (at most 100 alias
 expansions); merge keys (`<<`) are not supported and are read as an ordinary – hence unknown – key.
 
 ### Top-level keys
 
 | Key | Required | Meaning |
 |---|---|---|
-| `version` | yes | Format version, the integer `1`. |
+| `version` | yes | Format version, the integer `1`, written `1` (not `1.0` or `0x1`). |
 | `id_prefix` | no | Default `TODO`. Must match `^[A-Z][A-Z0-9]*$`. |
-| `next_id` | yes | Integer ≥ 1: the number the next new entry gets. Only ever increases; deleting an entry never frees its id. |
+| `next_id` | yes | Integer ≥ 1, written in plain decimal (`16`, not `0x10`, `1e1` or `016`): the number the next new entry gets. Only ever increases; deleting an entry never frees its id. |
 | `todos` | yes | List of entries. An empty log is `todos: []`; a bare `todos:` (null) is accepted as empty. |
 
 Unknown top-level keys are errors. The leading comment is free text and is never parsed.
@@ -134,10 +135,12 @@ says what to do about it.
 
 Errors:
 
-1. The file is not valid YAML (syntax, duplicate keys, more than one document, tab indentation,
-   excessive aliases), or the root is not a mapping with exactly the keys above – an unknown key,
-   a missing `next_id` or `todos`, an invalid `id_prefix`, `next_id` or `todos` value.
-2. `version` is missing or not `1`. A higher integer means the file was written by a newer offscope:
+1. The file is not UTF-8 (`encoding-invalid`; then the only diagnostic), not valid YAML (syntax,
+   duplicate keys, more than one document, tab indentation, excessive aliases), or the root is not
+   a mapping with exactly the keys above – an unknown key, a missing `next_id` or `todos`, an
+   invalid `id_prefix`, `next_id` or `todos` value (`next_id` in another spelling than plain
+   decimal included).
+2. `version` is missing, not `1`, or `1` in another spelling (`1.0`). A higher integer means the file was written by a newer offscope:
    `version-newer` is then the only diagnostic, because nothing else can be judged.
 3. An entry violates the entry schema: not a mapping, unknown field, missing required field,
    status-dependent field on the wrong status, invalid value. When `status` itself is invalid, the
@@ -152,7 +155,10 @@ Errors:
    exists; a reference to a `wontfix` entry; a cycle (reported once per cycle, on its lowest id,
    with the cycle spelled out). An entry that exists but has errors of its own still counts as
    existing.
-7. `logged` is not an existing calendar date in `YYYY-MM-DD` form, or lies after today's local date.
+7. `logged` is not an existing calendar date in `YYYY-MM-DD` form, or lies after today's date
+   anywhere on Earth – the UTC date 14 hours from now (UTC+14 is the earliest time zone). An entry
+   added in any time zone therefore passes everywhere at once, while a typo such as `2027-…` is
+   still caught.
 8. A `files` path violates the [path syntax](#paths).
 9. Git baseline – see below.
 
@@ -162,8 +168,10 @@ Warnings:
 
 ### Git baseline (rule 9)
 
-The log file is compared with its version at a base ref: `HEAD`, or the ref given with
-`--base <ref>` (CI can pass the target branch). Errors:
+The log file is compared with its version at a base: `HEAD`, or – with `--base <ref>` (CI can
+pass the target branch) – the merge base of `<ref>` and `HEAD`, the commit the branch started
+from. Progress on the target branch since then (entries added or resolved there) therefore does not
+count against a branch that is merely behind. Errors:
 
 - `next_id` is lower than in the base version (`baseline-next-id-lowered`);
 - an id is below the base version's `next_id` but absent from the base version – a reused id
@@ -173,25 +181,31 @@ The log file is compared with its version at a base ref: `HEAD`, or the ref give
 The check is skipped silently – no diagnostic, exit code unaffected – when git is not installed,
 the root is not inside a git work tree, the log file is not tracked (`git ls-files`), the ref does
 not resolve to a commit (for the default `HEAD`: a repository without commits), the file does not
-exist at the ref, or the version there is not a readable v1 log (not YAML, no mapping root,
+exist at the base, or the version there is not a readable v1 log (not YAML, no mapping root,
 `version` not `1`, invalid `next_id`, `id_prefix` or `todos`). The base version is read leniently:
 only `next_id`, `id_prefix` and the ids of the entries matter. `--json` reports whether the
 baseline ran and, if not, why. `--no-git` disables it.
 
-An explicit `--base <ref>` that does not resolve to a commit is a usage error (exit 2), not a skip:
-in CI that usually means the target branch was not fetched, and a silent skip would switch the check
-off unnoticed. A `--base` value starting with `-` is rejected the same way.
+With an explicit `--base <ref>` the user asked for the comparison, so the cases that would switch it
+off unnoticed in CI are usage errors (exit 2), not skips: git is not installed, the root is not
+inside a git work tree, `<ref>` does not resolve to a commit (usually: the target branch was not
+fetched), or `<ref>` and `HEAD` have no merge base (unrelated histories, or a shallow clone that
+lacks it). A `--base` value starting with `-` is rejected the same way. An untracked log file and a
+file absent at the base stay silent skips (a first pull request that adds the log).
 
-Git is run without a shell, with an argument array, in the root directory; the base version is read
-with `git show <commit>:./<file name>`.
+Git is run without a shell, with an argument array, in the directory of the log file as the file
+system spells it (its real path, so `--file todo.yaml` finds a tracked `TODO.yaml` on a
+case-insensitive file system); the base version is read with `git show <commit>:./<file name>`.
 
 ## Diagnostics
 
 Each diagnostic has: `code`, `severity`, `entry` (the entry's id, when it has a well-formed one),
 `index` (the entry's 0-based position in `todos`, when it concerns an entry), `line` (1-based, when
 it can be located), `message` and `remedy`. Messages and remedies are single-line ASCII; values
-quoted from the file are shortened and their control and non-ASCII characters escaped (`\n`,
-`\u00e9`), so hostile entry text cannot reach the terminal. Diagnostics are ordered by line,
+quoted from the file are shortened (on whole characters) and their quotes, backslashes, control and
+non-ASCII characters escaped (`\"`, `\\`, `\n`, `\u00e9`), so hostile entry text cannot reach the
+terminal and the end of a quoted value is never ambiguous. The YAML parser's messages, which may
+quote the file, are escaped and shortened the same way. Diagnostics are ordered by line,
 file-level ones without a line first.
 
 Human output, on stderr, two lines per diagnostic – location, severity, subject (the id, else
@@ -204,12 +218,13 @@ TODO.yaml:8: error TODO-12: blocked_by references TODO-9, which no longer exists
 
 | Code | Severity | Rule | Example message | Remedy |
 |---|---|---|---|---|
-| `yaml-invalid` | error | 1 | the file is not valid YAML: Map keys must be unique. | Fix the YAML syntax at that line. |
+| `encoding-invalid` | error | 1 | the file is not valid UTF-8; a program probably saved it in another encoding (such as Windows-1252). A UTF-16 file is named as such. | Save the file as UTF-8 and check the characters on that line, or restore it from git. |
+| `yaml-invalid` | error | 1 | the file is not valid YAML: Map keys must be unique. Too many aliases: "its aliases expand to too many nodes". | Fix the YAML syntax at that line. |
 | `root-not-mapping` | error | 1 | this is not an offscope log: the file is empty, but it must be a mapping with version, next_id and todos. | Compare with a fresh `offscope init`, or restore the file from git. |
 | `root-unknown-key` | error | 1 | unknown top-level key "nextid" - did you mean "next_id"? | Remove it (or rename it). |
 | `root-missing-key` | error | 1 | the file has no "next_id" key. | Add it (`next_id`: one more than the highest id ever issued; `todos: []`). |
 | `id-prefix-invalid` | error | 1 | "id_prefix" is "todo"; expected capital letters and digits starting with a letter, such as TODO. | Fix it, or remove it to use `TODO`. |
-| `next-id-invalid` | error | 1 | "next_id" is "3"; expected a whole number of at least 1. | Set it to one more than the highest id ever issued. |
+| `next-id-invalid` | error | 1 | "next_id" is "3"; expected a whole number of at least 1. Or: "next_id" is written as "0x10"; expected a plain whole number such as 16. | Set it to one more than the highest id ever issued. |
 | `todos-invalid` | error | 1 | "todos" is a mapping; expected a list of entries. | Make it a list, or `todos: []`. |
 | `version-missing` | error | 2 | the file has no "version" key. | Add `version: 1`. |
 | `version-invalid` | error | 2 | "version" is "1"; expected the number 1. | Set it to the plain number 1. |
@@ -231,7 +246,7 @@ TODO.yaml:8: error TODO-12: blocked_by references TODO-9, which no longer exists
 | `blocked-by-wontfix` | error | 6 | blocked_by references TODO-2, which is wontfix and will never be resolved. | Remove the reference, or ask the user whether this entry is wontfix too. |
 | `blocked-by-cycle` | error | 6 | blocked_by forms a cycle: TODO-2 -> TODO-3 -> TODO-2. None of these entries can ever be unblocked. | Remove one reference in the cycle. |
 | `logged-invalid` | error | 7 | "logged" is "2026-02-30"; expected an existing calendar date, YYYY-MM-DD. | Set the date the entry was added. |
-| `logged-future` | error | 7 | "logged" is 2026-12-14, which is after today (2026-12-13, local date). | Set the date the entry was added. |
+| `logged-future` | error | 7 | "logged" is 2026-12-15, which is after today's date anywhere (2026-12-14). | Set the date the entry was added. |
 | `path-invalid` | error | 8 | the path "src\app" is not valid: it contains a backslash; use forward slashes. | Write it as "src/app" (when a canonical spelling can be derived). |
 | `baseline-next-id-lowered` | error | 9 | next_id is 3, lower than 5 at HEAD - next_id only ever increases. | Set it back to at least the base value. |
 | `baseline-id-reused` | error | 9 | this id is below next_id (20) at HEAD but is not in the file at HEAD - ids are never reused. | Add the entry with `offscope add` to get a fresh id. |
@@ -247,7 +262,9 @@ wording may change between versions.
 The nearest `TODO.yaml` (exact name, also on case-insensitive file systems) walking up from the
 working directory; the search ends at the first directory that contains a `.git` entry (directory
 or file – worktrees and submodules count). `--file <path>` overrides it; the path is relative to
-the working directory. No log file → exit 2 with a hint to run `offscope init`.
+the working directory. No log file → exit 2 with a hint to run `offscope init`. A file whose name
+differs only in case (`todo.yaml`) stops the search with exit 2 and a hint to rename it; `init`
+names such a file too when it refuses to create `TODO.yaml` over it.
 
 ### Commands
 
@@ -275,7 +292,8 @@ unknown options, missing option values and unexpected arguments are usage errors
 | `2` | Usage error (including no input for `add`, an argument of `resolve` that is not an id), no or unreadable log file or input file, the lock not obtained in time, a failed write (the file is then unchanged), internal error. |
 
 Results go to stdout, diagnostics to stderr. Exit-2 failures print one line,
-`offscope: <message>`, to stderr – never a stack trace.
+`offscope: <message>`, to stderr – never a stack trace. When the reader of the output goes away
+(`offscope check --json | head -2`), the output stops quietly; the exit code is the command's.
 
 ### `check` output
 
@@ -295,7 +313,7 @@ working directory, with forward slashes.
   "errors": 1,
   "warnings": 0,
   "entries": { "total": 2, "open": 2, "blocked": 0, "wontfix": 0 },
-  "baseline": { "ref": "HEAD", "checked": false, "reason": "not inside a git work tree" },
+  "baseline": { "ref": "HEAD", "commit": null, "checked": false, "reason": "not inside a git work tree" },
   "diagnostics": [
     {
       "code": "id-duplicate",
@@ -313,18 +331,21 @@ working directory, with forward slashes.
 - `ok` is false exactly when the exit code is 1.
 - `entries` counts entries by valid status (`total` counts all list items); `null` when the file is
   not a readable log (invalid YAML, no mapping root, newer version).
-- `baseline.ref` is `null` with `--no-git`; `reason` is `null` when `checked` is true.
+- `baseline.ref` is `null` with `--no-git`; `reason` is `null` when `checked` is true. `commit` is
+  the commit the base version was read from (with `--base`: the merge base), `null` unless
+  `checked`.
 - `entry`, `index` and `line` are `null` when not applicable.
 
 ### `add`
 
 `offscope add [--from <file>]` reads one entry from standard input or from `--from <file>` (relative
 to the working directory): a mapping in YAML or JSON (JSON is read as YAML 1.2, with the log file's
-parsing rules). An empty input, or standard input that is a terminal (nothing piped in), is a usage
-error (exit 2).
+parsing rules), as UTF-8. An empty input, or standard input that is a terminal (nothing piped in),
+is a usage error (exit 2).
 
 - The input must not contain `id` or `logged`: `add` assigns the id (`<id_prefix>-<next_id>`) and
-  today's local date. `status` defaults to `open`; any status is accepted (`blocked` needs
+  today's local date. `status` defaults to `open` when the key is absent (`status:` without a value is
+  reported like any empty field); any status is accepted (`blocked` needs
   `blocked_by` and `blocked_reason`, `wontfix` needs `resolution` – and is the user's decision).
 - `title`, `area` and the free-text fields are trimmed, and CRLF in them becomes LF. Nothing else
   in the input is changed.
@@ -334,8 +355,9 @@ error (exit 2).
   `stdin: error: required field "type" is missing. [entry-missing-field]`, then the remedy, then
   `offscope: the entry was not added (1 error); TODO.yaml is unchanged.` (exit 1). Warnings
   (a missing path) are printed the same way and the entry is added.
-- Other refusals (exit 1, one line `offscope: …`): input that is not valid YAML or JSON, not a
-  mapping, or sets `id`/`logged`.
+- Other refusals (exit 1, one line `offscope: …`): input that is not UTF-8, not valid YAML or JSON,
+  not a mapping, or sets `id`/`logged`; a field whose text cannot be written so that it reads back
+  exactly as given (step 5 under "Writing the log" names the field).
 - On success stdout holds only the new id and a line break, such as `TODO-7`.
 
 ### `resolve`
@@ -374,14 +396,17 @@ TODO-4 no longer waits for TODO-1; still blocked by TODO-2.
 5. Verify: the new text must parse to exactly the intended value – the old value plus the new entry
    and `next_id`, or minus the resolved entries with the unblocking applied – and pass `check`.
    Otherwise nothing is written: `offscope: cannot edit TODO.yaml safely: the result would not
-   read back as intended (…)` (exit 1). This is how layouts that line-based editing does not
-   support are caught – anchors or aliases across the edited entries, a `|+` scalar whose trailing
-   blank lines touch the edit.
+   read back as intended (todos[3].finding differs); …` (exit 1), naming the first value that
+   differs. This is how layouts that line-based editing does not support are caught – anchors or
+   aliases across the edited entries, a `|+` scalar whose trailing blank lines touch the edit.
+   When the difference lies in the new entry of `add`, the input is to blame and the message names
+   its field instead.
 6. Re-read the file; if it changed since step 3 (an editor, an agent), refuse (exit 1) – run the
    command again.
 7. Replace the file atomically: write a temporary file `.<name>.offscope-<pid>-<random>.tmp` in the
    same directory, flush it to disk, rename it over the file's real path (a symbolic link stays a
-   link). On failure the temporary file is removed and the log is unchanged (exit 2).
+   link). On failure the temporary file is removed and the log is unchanged (exit 2). Temporary
+   files of this pattern whose process no longer runs (left by a killed offscope) are removed first.
 
 ### Minimal diff
 
@@ -390,16 +415,21 @@ wrapping, blank lines, a byte order mark. Generated lines use the file's line br
 first line; LF in a file without one), and a file without a final newline keeps having none.
 
 - `add` replaces the `next_id` value and inserts the entry after the last line of the last entry
-  (so a comment after the list stays after it). It follows the file's existing layout: the column
+  (so a comment after the list stays after it – also one at the column of the entries' `-`, and a
+  document end marker `...`). It follows the file's existing layout: the column
   of the last entry's `-`, whether lists inside entries are indented under their key (`files:` /
   `  - a`) or not, and the number of blank lines between the last two entries. In an empty log
   (`todos: []`, `todos:`, `todos: null`, `todos: ~`) the value is removed – a comment on that line
-  stays – and a block list starts below it, indented by two under `todos`.
+  stays – and a block list starts below it, indented by two under `todos`. A value on its own line
+  below the key (`todos:\n  []`) is replaced by the list.
 - `resolve` deletes an entry's lines: from its `-` to its last line that is not blank and not a
   comment at or left of the `-` (such a comment belongs to what follows). Comments outside those
-  lines are kept. Where entries were deleted, blank lines are normalised: when blank lines remain
-  both above and below, those above go; at the start of the list those below go; at the end those
-  above go. A list that becomes empty is written `todos: []`. A resolved id is removed from a block
+  lines are kept, and so is a document end marker after the list. Where entries were deleted,
+  blank lines are normalised per gap between the entries that stay (kept comments are part of the
+  gap): blank runs that the deletion brings together become one – the later of them – and a run
+  that touched a deleted entry goes at the start and at the end of the list. No run is longer than
+  one the file had before. A list that becomes empty is written `todos: []`. A file without a
+  final newline still has none. A resolved id is removed from a block
   `blocked_by` by deleting its line, from a flow `blocked_by` by rewriting the list as `[A, B]`;
   unblocking replaces the `status` value with `open` and deletes the lines of `blocked_by` and
   `blocked_reason`.
@@ -412,12 +442,17 @@ first line; LF in a file without one), and a file without a final newline keeps 
 - Fields in the order of the format: `id`, `title`, `type`, `status`, `blocked_by`,
   `blocked_reason`, `resolution`, `severity`, `area`, `files`, `finding`, `trigger`, `notes`,
   `logged`.
-- Free-text fields (`finding`, `trigger`, `notes`, `blocked_reason`, `resolution`) are always block
+- Free-text fields (`finding`, `trigger`, `notes`, `blocked_reason`, `resolution`) are block
   scalars: `>-` folded at 80 columns (indentation included; a word longer than the line stays
-  whole), or `|-` when the text contains a line break.
+  whole), or `|-` when the text contains a line break. Exception: text with a control character
+  other than tab and line break (pasted terminal output, `ESC[31m`) cannot be a block scalar and
+  is written double-quoted with escapes.
 - `title`, `area`, ids, paths and the date are plain scalars on one line, never folded; they are
-  quoted (double quotes, or single quotes when the text contains double quotes) only when a plain
-  scalar would read back differently (`"123"`, `"true"`, `'say "hi": now'`).
+  quoted only when a plain scalar would read back differently – in YAML 1.2, or in YAML 1.1, which
+  many libraries still read by default (`"123"`, `"true"`, `"yes"`, `"12:30"`, `"1_000"`). The
+  exception is `logged`: a plain date by design, which a YAML 1.1 reader takes for a timestamp.
+  The quotes are double, or single when the text contains a double quote (`'say "hi": now'`), as
+  prettier writes them; text that needs escapes is always double-quoted.
 - Lists are block lists (`files:` then `  - a`), or `[]` when empty.
 
 A log created by `init` and filled by `add` is unchanged by `prettier --check` with default
@@ -426,11 +461,16 @@ options.
 ### Lock
 
 Concurrent `add` and `resolve` calls on the same log take turns through a lock file outside the
-repository: `<os temp>/offscope/locks/<hash>.lock`, where the hash is taken over the file's real
-path in lower case. It is created exclusively and holds the owner's pid, host name, creation time
-and a random token. A lock is stale – and taken over – when its process no longer runs (same host)
-or it is older than 30 seconds. The takeover renames the stale lock away first and puts it back if
-another process replaced it meanwhile. A call waits up to 20 seconds for the lock, then fails with
+repository: `<os temp>/offscope-<user>/locks/<hash>.lock`, where `<user>` is the numeric user id
+(the user name on Windows) and the hash is taken over the file's real path in lower case. The
+directory is private to the user (mode 0700); on Linux and macOS a lock directory owned by another
+user is refused (exit 2). The lock file is created exclusively and holds the owner's pid, host name,
+creation time and a random token; a permission error while creating it (Windows reports one while
+another process deletes the previous lock) is waited out like a held lock. A lock is stale – and
+taken over – when its process no longer runs (same host) or it is older than 30 seconds. Takeovers
+are serialised through a second exclusive file, `<hash>.lock.takeover`: its holder reads the lock
+again and deletes it only if it is still stale, so a fresh lock is never deleted; a takeover file
+older than 5 seconds (its process died) is removed. A call waits up to 20 seconds for the lock, then fails with
 exit 2, naming the lock file to delete if no offscope process is running.
 
 ## Decisions
@@ -460,3 +500,12 @@ the reason.
 | 18 | S2 | `resolve` with an argument that is not an id is a usage error (exit 2); an id absent from the log is a refusal (exit 1). | A malformed argument is a typing mistake; an absent id is a statement about the log. |
 | 19 | S2 | Code that edits log text lives in `src/write/` and is pure, like `src/core`; the lock and the atomic replace are adapters in `src/io/`. | Same purity rule; the plan put lock and replace into `src/write/`. |
 | 20 | S2 | This repository's prettier configuration uses double quotes for YAML. | Its `TODO.yaml` is written by `add`, which matches prettier's defaults (the S2 acceptance criterion). |
+| 21 | R1-fix | `logged-future` compares with the latest date anywhere (the UTC date 14 hours from now), not with the local date of whoever runs `check` (plan §5 rule 7). Decided by the user (R1 F3, option a). | Two calendar dates are valid at the same instant; an entry added in UTC+10 failed CI runners on UTC and blocked colleagues further west. |
+| 22 | R1-fix | `--base <ref>` compares with the merge base of `<ref>` and `HEAD`, not with the tip of `<ref>` (plan §5 rule 9). No merge base is a usage error. Decided by the user (R1 F4, option a). | A branch that is merely behind its target looked as if it had lowered `next_id` and reused ids. |
+| 23 | R1-fix | `add` quotes strings that a YAML 1.1 reader would not read as text (`yes`, `12:30`, `1_000`); `logged` stays a plain date. Decided by the user (R1 F20, option a). | The tool is stack-agnostic; other tools of a consumer repository may read the log with a YAML 1.1 library. |
+| 24 | R1-fix | A file that is not UTF-8 is an error (`encoding-invalid`) instead of being decoded with replacement characters; so is an `add` input. | Otherwise the next `add` or `resolve` silently replaced bytes outside the edit. |
+| 25 | R1-fix | `version` and `next_id` must be written in plain decimal. | One canonical spelling; the writer edits `next_id` as text and refused other spellings that `check` accepted. |
+| 26 | R1-fix | With an explicit `--base`, a missing git and a directory outside a work tree are usage errors too (extends decision 1). | The same reason as decision 1: a silent skip switches the CI check off unnoticed. |
+| 27 | R1-fix | The lock directory is per user (`offscope-<user>`, mode 0700) instead of a shared `offscope/locks`. | In a shared `/tmp` the first user's directory blocked every other user. |
+| 28 | R1-fix | Free text with control characters is written double-quoted, not as a block scalar (an exception to decision 12); it is not rejected. | YAML block scalars cannot hold control characters; rejecting them in `check` would be a format decision for the user. |
+| 29 | R1-fix | `npm test` runs vitest through `scripts/test.mjs`, which starts it from the real spelling of the working directory and of vitest's own path. | From a working directory spelled `c:\…`, vitest 5 loads modules twice and every test file fails; no configuration option avoids it. |

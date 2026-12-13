@@ -4,7 +4,7 @@ import { show } from '../core/diagnostics';
 import type { Diagnostic } from '../core/diagnostics';
 import { parseLog } from '../core/document';
 import { RefusedError, UsageError } from '../io/errors';
-import { readLogFile } from '../io/files';
+import { decodeUtf8, readInputFile } from '../io/files';
 import { addEntry } from '../write/add';
 import { TEXT_FIELDS } from '../write/serialize';
 import { formatDiagnostic, plural } from './check';
@@ -44,7 +44,8 @@ export function readFields(input: string, source: string): Record<string, unknow
       `${source} sets ${assigned.map((k) => `"${k}"`).join(' and ')}; add assigns the id and the date itself. Remove ${assigned.length > 1 ? 'them' : 'it'}.`,
     );
   }
-  fields.status ??= 'open';
+  // Only an absent status defaults; a status present without a value is reported like any field.
+  if (!Object.hasOwn(fields, 'status')) fields.status = 'open';
   for (const key of TRIMMED) {
     const v = fields[key];
     if (typeof v === 'string') fields[key] = v.replace(/\r\n?/g, '\n').trim();
@@ -53,18 +54,28 @@ export function readFields(input: string, source: string): Record<string, unknow
 }
 
 async function readInput(ctx: CommandContext, from: string | undefined) {
+  let bytes: Uint8Array | null;
+  let source = 'stdin';
   if (from !== undefined) {
     const path = resolve(ctx.cwd, from);
-    const source = displayPath(ctx.cwd, path);
-    return { text: readLogFile(path, source), source };
+    source = displayPath(ctx.cwd, path);
+    bytes = readInputFile(path, source);
+  } else {
+    bytes = await ctx.readStdin();
   }
-  const text = await ctx.readStdin();
-  if (text === null) {
+  if (bytes === null) {
     throw new UsageError(
       'add reads the entry from standard input or from --from <file>; nothing was piped in. Run "offscope add --help".',
     );
   }
-  return { text, source: 'stdin' };
+  const decoded = decodeUtf8(bytes);
+  if (decoded.encoding) {
+    const at = decoded.encoding.line === null ? '' : ` (line ${decoded.encoding.line})`;
+    throw new RefusedError(
+      `${source} is not valid UTF-8${at}; write the entry as UTF-8 text. Nothing was added.`,
+    );
+  }
+  return { text: decoded.text, source };
 }
 
 export async function add(ctx: CommandContext, options: AddOptions): Promise<number> {

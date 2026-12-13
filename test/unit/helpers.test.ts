@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { isCalendarDate, localDate } from '../../src/core/dates';
-import { show } from '../../src/core/diagnostics';
+import { isCalendarDate, latestDate, localDate } from '../../src/core/dates';
+import { sanitize, show } from '../../src/core/diagnostics';
 import { pathSyntaxProblem, suggestPath } from '../../src/core/paths';
 import { closest } from '../../src/core/text';
 
@@ -58,6 +58,12 @@ describe('dates', () => {
     expect(localDate(new Date(2026, 11, 31, 23, 30))).toBe('2026-12-31');
     expect(localDate(new Date(2027, 0, 1, 0, 5))).toBe('2027-01-01');
   });
+
+  it('gives the latest date anywhere: the UTC date 14 hours later', () => {
+    expect(latestDate(new Date('2026-12-13T09:59:59Z'))).toBe('2026-12-13');
+    expect(latestDate(new Date('2026-12-13T10:00:00Z'))).toBe('2026-12-14');
+    expect(latestDate(new Date('2026-12-31T23:00:00Z'))).toBe('2027-01-01');
+  });
 });
 
 describe('closest', () => {
@@ -92,5 +98,26 @@ describe('show', () => {
   it('shortens long values', () => {
     expect(show('x'.repeat(100))).toHaveLength(60);
     expect(show('x'.repeat(100), 200)).toHaveLength(102);
+  });
+
+  it('escapes quotes and backslashes, so that the end of the value is unambiguous (R1 F14)', () => {
+    expect(show('Fix "x" and a\\nb')).toBe('"Fix \\"x\\" and a\\\\nb"');
+  });
+
+  it('shortens on whole characters and keeps the closing quote', () => {
+    const value = `${'x'.repeat(50)}\u00e9\u00e9\u{1f600}`;
+    const shown = show(value);
+    expect(shown.length).toBeLessThanOrEqual(60);
+    expect(shown).toMatch(/^"x+(\\u00e9)*\.\.\."$/);
+    const emoji = show(`${'x'.repeat(45)}\u{1f600}${'y'.repeat(20)}`);
+    expect(emoji).not.toMatch(/\\ud83d(?!\\ude00)/);
+    expect(emoji.endsWith('..."')).toBe(true);
+  });
+});
+
+describe('sanitize', () => {
+  it('escapes control and non-ASCII characters, keeps quotes and shortens', () => {
+    expect(sanitize('a "b" \u001b[2J\u00e9\n')).toBe('a "b" \\u001b[2J\\u00e9\\n');
+    expect(sanitize('x'.repeat(300))).toHaveLength(200);
   });
 });

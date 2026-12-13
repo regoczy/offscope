@@ -6,8 +6,8 @@ import { isCalendarDate } from './dates';
 import { closest } from './text';
 import { diagnostic, show, sortDiagnostics } from './diagnostics';
 import type { Diagnostic, DiagnosticTarget } from './diagnostics';
-import { parseLog } from './document';
-import type { ParsedLog, PathSegment } from './document';
+import { MAX_ALIAS_COUNT, parseLog } from './document';
+import type { ParsedLog, PathSegment, YamlFailure } from './document';
 import {
   ANY_ID_PATTERN,
   COMMON_REQUIRED_FIELDS,
@@ -26,11 +26,24 @@ import {
 import type { FieldName, Status } from './model';
 import { pathSyntaxProblem, suggestPath } from './paths';
 
+/** Why the log file's bytes could not be read as text (the adapter decodes them). */
+export interface EncodingProblem {
+  /** The file starts with a UTF-16 byte order mark. */
+  utf16: boolean;
+  /** 1-based line of the first byte sequence that is not UTF-8, when known. */
+  line: number | null;
+}
+
 export interface ValidateInput {
-  /** The log file's content. */
+  /** The log file's content; ignored when `encoding` is set. */
   text: string;
-  /** Today's local date, `YYYY-MM-DD`. */
-  today: string;
+  /** Set when the file is not UTF-8: then this is the only diagnostic. */
+  encoding?: EncodingProblem | null | undefined;
+  /**
+   * The latest calendar date anywhere at this moment, `YYYY-MM-DD` (see dates.latestDate): an
+   * entry logged later than this is in the future in every time zone.
+   */
+  latestDate: string;
   /** Whether a root-relative path exists (exact case). */
   pathExists: (path: string) => boolean;
 }
@@ -120,6 +133,16 @@ class Validator {
     return this.doc.lineOf(path, { key });
   }
 
+  /** Whether a number is spelled in plain decimal (`16`, not `0x10`, `1e1`, `1.0` or `016`). */
+  private plainNumber(path: readonly PathSegment[]): boolean {
+    return /^[1-9][0-9]*$/.test(this.doc.sourceOf(path) ?? '');
+  }
+
+  private spelling(path: readonly PathSegment[]): string {
+    const source = this.doc.sourceOf(path);
+    return source === null ? 'an alias or a tagged value' : show(source);
+  }
+
   run(): ValidateResult {
     const root = this.doc.value;
     if (!isPlainObject(root)) {
@@ -171,6 +194,13 @@ class Validator {
         `"version" is ${show(version)}; expected the number ${FORMAT_VERSION}.`,
         `Set it to ${FORMAT_VERSION} (a plain number, not quoted).`,
       );
+    } else if (!this.plainNumber(['version'])) {
+      this.report(
+        'version-invalid',
+        { line: this.line(['version']) },
+        `"version" is written as ${this.spelling(['version'])}; expected the plain number ${FORMAT_VERSION}.`,
+        `Write it as ${FORMAT_VERSION}.`,
+      );
     }
 
     let idPrefix: string | null = DEFAULT_ID_PREFIX;
@@ -203,7 +233,16 @@ class Validator {
       Number.isSafeInteger(root.next_id) &&
       root.next_id >= 1
     ) {
-      nextId = root.next_id;
+      if (this.plainNumber(['next_id'])) {
+        nextId = root.next_id;
+      } else {
+        this.report(
+          'next-id-invalid',
+          { line: nextIdLine },
+          `"next_id" is written as ${this.spelling(['next_id'])}; expected a plain whole number such as ${root.next_id}.`,
+          `Write it as ${root.next_id}.`,
+        );
+      }
     } else {
       this.report(
         'next-id-invalid',
@@ -437,11 +476,11 @@ class Validator {
         `"logged" is ${show(value)}; expected an existing calendar date, YYYY-MM-DD.`,
         'Set it to the date the entry was added; git log shows it if unsure.',
       );
-    } else if (value > this.input.today) {
+    } else if (value > this.input.latestDate) {
       this.report(
         'logged-future',
         at,
-        `"logged" is ${value}, which is after today (${this.input.today}, local date).`,
+        `"logged" is ${value}, which is after today's date anywhere (${this.input.latestDate}).`,
         'Set it to the date the entry was added; "offscope add" uses the local date.',
       );
     }
@@ -621,7 +660,7 @@ class Validator {
           index: node?.index ?? null,
           line: node ? this.line(['todos', node.index, 'blocked_by']) : null,
         },
-        `blocked_by forms a cycle: ${path.join(' -> ')}. None of these entries can ever be unblocked.`,
+        `blocked_by forms a cycle: ${describeCycle(path)}. None of these entries can ever be unblocked.`,
         'Remove one of the references in the cycle, and set that entry back to "open" if it has no blockers left.',
       );
     }
@@ -632,7 +671,10 @@ function compareIds(a: string, b: string): number {
   return (parseId(a)?.number ?? 0) - (parseId(b)?.number ?? 0) || a.localeCompare(b);
 }
 
-/** Tarjan's algorithm; returns the components with more than one member (self-loops are reported separately). */
+/**
+ * Tarjan's algorithm, with an explicit stack so that a chain of any length cannot overflow the call
+ * stack. Returns the components with more than one member (self-loops are reported separately).
+ */
 function stronglyConnected(
   edges: Map<string, { refs: string[] }>,
   present: Set<string>,
@@ -647,77 +689,129 @@ function stronglyConnected(
   const successors = (v: string) =>
     (edges.get(v)?.refs ?? []).filter((w) => w !== v && present.has(w) && edges.has(w));
 
-  const visit = (v: string) => {
+  const enter = (v: string) => {
     index.set(v, counter);
     low.set(v, counter);
     counter += 1;
     stack.push(v);
     onStack.add(v);
-    for (const w of successors(v)) {
-      if (!index.has(w)) {
-        visit(w);
-        low.set(v, Math.min(low.get(v) ?? 0, low.get(w) ?? 0));
-      } else if (onStack.has(w)) {
-        low.set(v, Math.min(low.get(v) ?? 0, index.get(w) ?? 0));
-      }
-    }
-    if (low.get(v) === index.get(v)) {
-      const component = new Set<string>();
-      let w: string | undefined;
-      do {
-        w = stack.pop();
-        if (w === undefined) break;
-        onStack.delete(w);
-        component.add(w);
-      } while (w !== v);
-      if (component.size > 1) result.push(component);
-    }
+    return { v, next: successors(v), at: 0 };
   };
 
-  for (const v of [...edges.keys()].sort(compareIds)) if (!index.has(v)) visit(v);
+  for (const root of [...edges.keys()].sort(compareIds)) {
+    if (index.has(root)) continue;
+    const frames = [enter(root)];
+    while (frames.length > 0) {
+      const frame = frames.at(-1);
+      if (!frame) break;
+      const w = frame.next[frame.at];
+      if (w !== undefined) {
+        frame.at += 1;
+        if (!index.has(w)) frames.push(enter(w));
+        else if (onStack.has(w)) {
+          low.set(frame.v, Math.min(low.get(frame.v) ?? 0, index.get(w) ?? 0));
+        }
+        continue;
+      }
+      // All successors of v are done.
+      frames.pop();
+      const { v } = frame;
+      const parent = frames.at(-1);
+      if (parent) low.set(parent.v, Math.min(low.get(parent.v) ?? 0, low.get(v) ?? 0));
+      if (low.get(v) !== index.get(v)) continue;
+      const component = new Set<string>();
+      let member: string | undefined;
+      do {
+        member = stack.pop();
+        if (member === undefined) break;
+        onStack.delete(member);
+        component.add(member);
+      } while (member !== v);
+      if (component.size > 1) result.push(component);
+    }
+  }
   return result.sort((a, b) =>
     compareIds([...a].sort(compareIds)[0] ?? '', [...b].sort(compareIds)[0] ?? ''),
   );
 }
 
-/** A concrete cycle through `start` inside its component, e.g. [A, B, C, A]. */
+/**
+ * A shortest cycle through `start` inside its component, e.g. [A, B, C, A]: a breadth-first search
+ * that visits lower ids first, so the result is deterministic.
+ */
 function cyclePath(
   start: string,
   component: Set<string>,
   edges: Map<string, { refs: string[] }>,
 ): string[] {
-  const search = (node: string, path: string[], visited: Set<string>): string[] | null => {
+  const parent = new Map<string, string>();
+  const queue = [start];
+  // An array iterator also visits the items pushed during the loop: this is the queue.
+  for (const node of queue) {
     const next = (edges.get(node)?.refs ?? [])
       .filter((w) => component.has(w) && w !== node)
       .sort(compareIds);
     for (const w of next) {
-      if (w === start) return [...path, start];
-      if (visited.has(w)) continue;
-      visited.add(w);
-      const found = search(w, [...path, w], visited);
-      if (found) return found;
+      if (w === start) {
+        const back: string[] = [];
+        for (let at: string | undefined = node; at !== undefined; at = parent.get(at))
+          back.push(at);
+        return [...back.reverse(), start];
+      }
+      if (parent.has(w)) continue;
+      parent.set(w, node);
+      queue.push(w);
     }
-    return null;
-  };
-  return search(start, [start], new Set([start])) ?? [start];
+  }
+  return [start];
+}
+
+/** A cycle for a message: long ones are shortened in the middle. */
+function describeCycle(path: readonly string[]): string {
+  if (path.length <= 12) return path.join(' -> ');
+  const entries = path.length - 1;
+  return `${path.slice(0, 10).join(' -> ')} -> ... (${entries} entries in all) -> ${path.at(-1) ?? ''}`;
+}
+
+function encodingDiagnostic(problem: EncodingProblem): Diagnostic {
+  return problem.utf16
+    ? diagnostic(
+        'encoding-invalid',
+        { line: null },
+        'the file is UTF-16 (it starts with a UTF-16 byte order mark); offscope reads UTF-8 only.',
+        'Save the file as UTF-8, changing nothing else.',
+      )
+    : diagnostic(
+        'encoding-invalid',
+        { line: problem.line },
+        'the file is not valid UTF-8; a program probably saved it in another encoding (such as Windows-1252).',
+        'Save the file as UTF-8 and check the characters on that line, or restore it from git.',
+      );
+}
+
+function yamlDiagnostic(failure: YamlFailure): Diagnostic {
+  if (failure.kind === 'aliases') {
+    return diagnostic(
+      'yaml-invalid',
+      { line: null },
+      `the file is not valid YAML: its aliases expand to too many nodes (at most ${MAX_ALIAS_COUNT} alias expansions).`,
+      'Write the values out instead of referring to them with aliases (*name).',
+    );
+  }
+  return diagnostic(
+    'yaml-invalid',
+    { line: failure.line },
+    `the file is not valid YAML: ${failure.message.replace(/([^.])$/, '$1.')}`,
+    `Fix the YAML syntax${failure.line === null ? '' : ' at that line'} (indent with spaces, not tabs; keep one document per file; no duplicate keys).`,
+  );
 }
 
 export function validateLog(input: ValidateInput): ValidateResult {
-  const doc = parseLog(input.text);
-  if (!doc.ok) {
-    return {
-      diagnostics: [
-        diagnostic(
-          'yaml-invalid',
-          { line: doc.line },
-          `the file is not valid YAML: ${doc.message.replace(/([^.])$/, '$1.')}`,
-          'Fix the YAML syntax at that line (indent with spaces, not tabs; keep one document per file; no duplicate keys).',
-        ),
-      ],
-      counts: null,
-      facts: null,
-    };
+  if (input.encoding) {
+    return { diagnostics: [encodingDiagnostic(input.encoding)], counts: null, facts: null };
   }
+  const doc = parseLog(input.text);
+  if (!doc.ok) return { diagnostics: [yamlDiagnostic(doc)], counts: null, facts: null };
   const result = new Validator(doc, input).run();
   return { ...result, diagnostics: sortDiagnostics(result.diagnostics) };
 }

@@ -5,12 +5,10 @@
  */
 import { isMap, isScalar, isSeq, LineCounter, parseDocument } from 'yaml';
 import type { Node, Pair, YAMLMap, YAMLSeq } from 'yaml';
+import { LayoutError } from './errors';
 import { Lines } from './lines';
 
-/** A layout offscope cannot edit line by line; the message says what and why. */
-export class LayoutError extends Error {
-  override readonly name = 'LayoutError';
-}
+export { LayoutError };
 
 /** A line range, both ends inclusive (0-based). */
 export interface LineRegion {
@@ -102,16 +100,24 @@ function findPair(map: YAMLMap, key: string): Pair | undefined {
   return map.items.find((p) => isScalar(p.key) && p.key.value === key);
 }
 
-/** Offsets of the `-` of every item of a block sequence, from its CST token. */
+/**
+ * Offsets of the `-` of every item of a block sequence, from its CST token. The CST ends a list
+ * with an item that holds only comments (and no value) when a comment follows the last item at the
+ * column of the `-`; that is no item, and the comment lies after the list's last entry.
+ */
 function dashOffsets(seq: YAMLSeq): number[] {
   const token = seq.srcToken;
   if (token?.type !== 'block-seq') throw new LayoutError('a list has an unexpected layout');
-  return token.items.map((item) => {
+  return token.items.flatMap((item) => {
     const dash = item.start.find((t) => t.type === 'seq-item-ind');
-    if (!dash) throw new LayoutError('a list item has no "-"');
-    return dash.offset;
+    if (dash) return [dash.offset];
+    if (item.value === undefined) return [];
+    throw new LayoutError('a list item has no "-"');
   });
 }
+
+/** A line that ends the YAML document: `...` or `---` at column 0. */
+const DOCUMENT_MARKER = /^(?:\.\.\.|---)(?:[ \t]|$)/;
 
 function itemLayouts(seq: YAMLSeq, lines: Lines, root: YAMLMap, todos: Pair): ItemLayout[] {
   const dashes = dashOffsets(seq);
@@ -121,7 +127,15 @@ function itemLayouts(seq: YAMLSeq, lines: Lines, root: YAMLMap, todos: Pair): It
     .map((p) => rangeOf(p.key)?.[0] ?? -1)
     .filter((offset) => offset > (rangeOf(todos.key)?.[0] ?? 0))
     .sort((a, b) => a - b)[0];
-  const listEnd = after === undefined ? lines.count : lines.lineOf(after);
+  let listEnd = after === undefined ? lines.count : lines.lineOf(after);
+  // A document end marker after the list is not part of its last entry.
+  const firstDash = dashes[0];
+  for (let i = firstDash === undefined ? listEnd : lines.lineOf(firstDash); i < listEnd; i += 1) {
+    if (DOCUMENT_MARKER.test(lines.content(i))) {
+      listEnd = i;
+      break;
+    }
+  }
 
   return dashes.map((dash, i) => {
     const dashLine = lines.lineOf(dash);

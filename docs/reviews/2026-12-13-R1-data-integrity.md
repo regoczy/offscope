@@ -160,7 +160,7 @@ and refuse invalid input. The pure core keeps taking a string; the adapter in `s
 Regression tests: a log with a lone `0xE9` in a comment (check fails, `add` leaves the bytes
 unchanged), a UTF-16 log, an `add` input with an invalid byte.
 
-**Fix pass:** open
+**Fix pass:** fixed. The log and the `add` input are decoded strictly (`decodeUtf8` in `src/io/files.ts`, a fatal `TextDecoder` that keeps the byte order mark); a log that is not UTF-8 gets the new file-level diagnostic `encoding-invalid` (rule 1, with the line of the first bad byte, or "UTF-16" for a UTF-16 byte order mark), so `add` and `resolve` refuse through the "log has errors" path; invalid `add` input is refused (exit 1). Spec decision 24. Tests: `check` with a lone `0xE9` and a UTF-16 log, `add` leaving such a log byte-for-byte unchanged, invalid `add` input, a byte order mark kept by `add`.
 
 ---
 
@@ -208,7 +208,7 @@ comments after the list. Regression tests (LF and CRLF goldens): `add` and `reso
 trailing comment at the `-` column, with and without a blank line before it; a trailing comment
 inside `files` and inside a block `blocked_by`; `resolve` of the last entry followed by `add`.
 
-**Fix pass:** open
+**Fix pass:** fixed. `dashOffsets` skips CST items without a `-` and without a value; such a comment now lies after the last entry, and `add` inserts before it. Goldens (LF and CRLF): a trailing comment at the `-` column with and without a blank line, at the end of `files` and of a block `blocked_by`, `resolve` of the last entry before such a comment, and `resolve` of the last entry followed by `add`.
 
 ---
 
@@ -246,7 +246,7 @@ line.
 Regression tests: an entry dated tomorrow relative to `today` but not after the bound passes; one
 day later fails; an integration test that runs `add` and `check` with different `TZ` values.
 
-**Fix pass:** open
+**Fix pass:** fixed with option (a). `latestDate(now)` (`src/core/dates.ts`) is the UTC date 14 hours later; the core takes it instead of `today`. Spec rule 7, diagnostics table, decision 21. Tests: `latestDate` around the boundary, an entry on the bound passes and one day later fails, and `add` under `TZ=Pacific/Kiritimati` followed by `check --strict` under `TZ=Etc/GMT+12`.
 
 ---
 
@@ -284,7 +284,7 @@ default (`HEAD`) is unchanged. Regression test: the scenario above in a temporar
 passes; a lowered `next_id` on the feature branch itself still fails; a ref without a merge base
 is exit 2.
 
-**Fix pass:** open
+**Fix pass:** fixed with option (a). An explicit `--base` reads the file at `git merge-base <ref> HEAD`; no merge base is a usage error with the fetch hint; messages say "at the merge base with main"; `--json` reports the commit used (`baseline.commit`). Spec decision 22. Tests: the scenario above passes, a `next_id` lowered on the branch itself still fails, a ref with unrelated history is exit 2.
 
 ---
 
@@ -320,7 +320,7 @@ so that `validateLog`, `readBase` and `add` all get it. Give the alias-limit cas
 Extend the existing test "keeps messages and remedies on one ASCII line, also for hostile values"
 to a document that fails to parse, and add the `add` input case.
 
-**Fix pass:** open
+**Fix pass:** fixed. `sanitize()` in `src/core/diagnostics.ts` (the escaping of `show()` without the quotes, at most 200 characters) is applied to every parser message in `parseLog`, so `check`, `readBase` and `add` all get it. The alias limit has its own message and a remedy without "at that line". Tests: the hostile-message test now includes a document that fails to parse with escape sequences; the alias case; the `add` input case.
 
 ---
 
@@ -345,7 +345,7 @@ directory.
 documentation and issue tracker for a configuration-level answer first. Add a sentence to the
 "Gate" section of `CLAUDE.md` if any precondition remains.
 
-**Fix pass:** open
+**Fix pass:** fixed. `npm test` runs `scripts/test.mjs`, which starts vitest with the working directory and vitest's own path in their real spelling (`realpathSync.native`) – both are needed. The vitest documentation and issue tracker offered no configuration-level fix for vitest 5.1.2. No precondition remains, so `CLAUDE.md` is unchanged. Verified: `npm test` from a working directory spelled `e:\…` passes. Spec decision 29.
 
 ---
 
@@ -375,7 +375,7 @@ the whole value region and insert at its start, or refuse with a `LayoutError` l
 unsupported layouts. `applyEdits` should not be able to surface as an internal error: throw
 `LayoutError` there. Golden tests for the layouts above.
 
-**Fix pass:** open
+**Fix pass:** fixed. A value on the lines below `todos:` is replaced by the list; a value that starts on the key's line and ends later is removed and the list starts after its last line; a value that shares its line with other text is refused with a `LayoutError`. `applyEdits` now throws `LayoutError` (moved to `src/write/errors.ts`), so overlapping edits are a refusal, never an internal error. Goldens: `todos:\n  []`, `todos: # c\n  null`, `todos: [\n]`, `todos:\n  []` without a final newline, and the refused layout.
 
 ---
 
@@ -396,7 +396,7 @@ retry until the deadline, and report them only then (with the error text). Keep 
 errors that cannot go away (`ENOENT` of the directory, `ENOSPC`). A unit test can inject the
 error through a small seam around the create call.
 
-**Fix pass:** open
+**Fix pass:** fixed. `EPERM`, `EACCES` and `EBUSY` from the exclusive create are waited out like a held lock and reported with the error text only at the deadline; other errors (`ENOSPC`, a missing directory) fail at once. Tests through a new `create` seam in `LockOptions`.
 
 ---
 
@@ -420,7 +420,7 @@ the lock again inside it, and delete it only if it still carries the stale token
 marker older than a few seconds is itself removed. Or record in this document why the present
 window is accepted. If changed, add a test that interleaves two takeovers through injected steps.
 
-**Fix pass:** open
+**Fix pass:** fixed. Takeovers are serialised through `<lock>.takeover` (exclusive create); its holder reads the lock again and deletes it only if it is still stale, so a fresh lock is never deleted; a marker older than 5 s is removed. The rename-aside scheme is gone. Tests of `takeOver`: a fresh lock survives, a stale one goes, a busy marker blocks and a dead one is cleared. The residual window (a holder older than 30 s that is still alive and releases its lock at the very moment of a takeover) is accepted. The race was not reproduced before or after.
 
 ---
 
@@ -440,7 +440,7 @@ block others can create the directory first. On Windows the temp directory is pe
 created with mode `0700` (use `os.userInfo()`; fall back to the user name on Windows) – and say
 so in the spec's "Lock" section.
 
-**Fix pass:** open
+**Fix pass:** fixed. The lock directory is `<os temp>/offscope-<uid>/locks` (the user name on Windows), created with mode 0700; on POSIX systems a directory owned by another user is refused with a one-line message. Spec "Lock" section, decision 27. Tested on Windows only (directory name); the mode and ownership checks run only on Linux and macOS, where nothing was run in this session.
 
 ---
 
@@ -458,7 +458,7 @@ A chain of 2 000 entries, each blocked by the next, checks fine; with 5 000 `che
 **Fix direction:** as the entry says – rewrite both with an explicit stack, test with a
 20 000-entry chain and a 20 000-entry cycle, and resolve TODO-2 with the CLI.
 
-**Fix pass:** open
+**Fix pass:** fixed. Tarjan's algorithm uses an explicit stack; the cycle path is a breadth-first search (linear memory) and a cycle of more than 11 entries is shortened in the message. Test: a 20 000-entry chain and a 20 000-entry cycle. TODO-2 resolved with the CLI.
 
 ---
 
@@ -476,7 +476,7 @@ rules out stack traces for any input.
 `EPIPE` stop quietly (set the exit code, do not print). An integration test can spawn the CLI and
 destroy its stdout after the first chunk.
 
-**Fix pass:** open
+**Fix pass:** fixed. `src/bin.ts` ignores `error` events on stdout and stderr and stops writing to a destroyed stream; the exit code stays the command's. Test: an integration test destroys the CLI's stdout after the first chunk; it failed with the EPIPE stack trace before the fix.
 
 ---
 
@@ -501,7 +501,7 @@ skips (a first pull request that adds the log). (2) Use the file's real name for
 (the base name of `realpathSync.native(file)`). Tests for both; the second only runs on a
 case-insensitive file system.
 
-**Fix pass:** open
+**Fix pass:** fixed. (1) With an explicit `--base`, a missing git and a directory outside a work tree are usage errors (exit 2); untracked and absent-at-base stay silent skips. Spec decision 26. (2) Git runs in the directory of the file's real path, with its real name. Tests for both; the second runs only on a case-insensitive file system (it ran on Windows).
 
 ---
 
@@ -520,7 +520,7 @@ escape sequence in half and drops the closing quote. This is `TODO.yaml` entry T
 **Fix direction:** escape `"` and `\` together with the control characters, truncate on whole
 characters before adding `..."`, and resolve TODO-3 with the CLI. Extend the `show` tests.
 
-**Fix pass:** open
+**Fix pass:** fixed. `show()` escapes `"` and `\` with the control characters, and shortens on whole characters (a surrogate pair is one) before adding `..."`. Tests extended. TODO-3 resolved with the CLI.
 
 ---
 
@@ -542,7 +542,7 @@ which names causes that are not present.
 with a `LayoutError` that says so). More generally, make the read-back refusal say what differed
 (for example the first differing path) instead of guessing a cause; see also F19.
 
-**Fix pass:** open
+**Fix pass:** fixed. The list ends before a `...` or `---` line at column 0, so `resolve` keeps the marker and `add` inserts before it. The read-back refusal now names the first value that differs (`todos[3].finding differs`, or "it is not valid YAML"), and blames the input's field when the difference is in the new entry of `add` (see F19). Goldens for both commands; in-process tests of the message.
 
 ---
 
@@ -569,7 +569,7 @@ Nothing but blank lines is affected.
 of the gap), and when the list becomes empty drop the blank lines that only separated entries;
 strip the final line breaks back to the original state. Add both cases as goldens.
 
-**Fix pass:** open
+**Fix pass:** fixed. Blank lines are normalised per gap between kept entries, with kept comments as part of the gap: blank runs brought together become the later one, a run that touched a deleted entry goes at the start and the end of the list; a file without a final newline loses all trailing line breaks again. Both cases are goldens.
 
 ---
 
@@ -588,7 +588,7 @@ spelling for `version` and `next_id` (the scalar's source is available through t
 the writer accepts what `check` accepts. The first is simpler and keeps one canonical form.
 `resolve` should not depend on the spelling of a value it does not edit.
 
-**Fix pass:** open
+**Fix pass:** fixed, the first way. `check` requires the plain decimal spelling for `version` and `next_id` (via the scalar's source, `ParsedLog.sourceOf`); `0x10`, `1e1`, `016`, `+5`, `10.0` and `version: 1.0` are reported (`next-id-invalid`, `version-invalid`). `resolve` therefore never meets another spelling. Spec decision 25.
 
 ---
 
@@ -604,7 +604,7 @@ with a bare `status:` (or `status: null`) is accepted and stored as `open`.
 **Fix direction:** default only when the key is absent (`Object.hasOwn`); a null status then gets
 the normal `entry-invalid-field` report. One more row in the input-error test table.
 
-**Fix pass:** open
+**Fix pass:** fixed. `status` defaults only when the key is absent; `status:` gets the usual `entry-invalid-field` report. One more row in the input-error tests.
 
 ---
 
@@ -632,7 +632,7 @@ its rule in the prettier source or documentation; the observed case suggests sin
 whenever the text contains a double quote) or narrow the claim in the spec. Add the three inputs
 as tests.
 
-**Fix pass:** open
+**Fix pass:** fixed. (1) The exception is stated in the spec (decision 28): free text with control characters is written double-quoted; control characters are not rejected – that would be a format decision for the user. (2) When the read-back fails, the message names the new entry's field for `add` ("its field "finding" cannot be written so that it reads back exactly as given"), otherwise the path that differs. (3) Strings that need quotes and contain both quote characters are written in single quotes, as prettier's YAML printer does (its rule: single quotes when the text contains a double quote, unless escapes are needed). Tests: the three inputs, and five quote cases checked against `prettier.format`.
 
 ---
 
@@ -655,7 +655,7 @@ it and state in the spec that readers must use the YAML 1.2 core schema.
 a plain date by the format's design – mention in the spec that 1.1 readers see a date object
 there.
 
-**Fix pass:** open
+**Fix pass:** fixed with option (a). New entries are stringified with the yaml library's `compat: 'yaml-1.1'` schema option (checked in `yaml`'s `SchemaOptions` typings), so `yes`, `On`, `12:30`, `1_000` and date-like text are quoted; `logged` is exempt and stays a plain date. Spec "Style of a new entry" and decision 23. Tests parse the result as YAML 1.1.
 
 ---
 
@@ -674,7 +674,7 @@ command.
 say so and name the file ("found todo.yaml; the log must be named TODO.yaml – rename it");
 `init` can give the same hint on `EEXIST` when the directory listing has no exact match.
 
-**Fix pass:** open
+**Fix pass:** fixed. Discovery that finds only a name differing in case stops with `found todo.yaml, but the log must be named TODO.yaml (exact case); rename it.` (exit 2); `init` adds the same hint to its refusal. Tested; the `init` part runs only on a case-insensitive file system.
 
 ---
 
@@ -696,7 +696,7 @@ temporary files of this log whose process no longer runs (the pid is in the name
 document the name pattern so that a consumer can ignore it; S7's README is the place for the
 latter.
 
-**Fix pass:** open
+**Fix pass:** fixed. (1) The temporary file is written with `writeFileSync` on the descriptor. (2) Before writing, `replaceFile` removes temporary files of this log whose process no longer runs; the name pattern is in the spec (step 7). Test: a leftover of a dead process goes, one of a live process and one of another file stay.
 
 ---
 
@@ -715,6 +715,12 @@ latter.
   of entries ever matter, the lock holder should refresh its timestamp while it works.
 
 ## Test coverage to add with the fixes
+
+**Fix pass:** step 6 of the write sequence is now tested in-process (`test/integration/edit.test.ts`:
+a plan that changes the file meanwhile is refused and the file keeps the other program's change);
+`add` and `check` under differing time zones are tested (F3). Deferred as TODO-4: the permanent
+property test with a fixed seed, and a failed replace through the CLI.
+
 
 Beyond the regression tests named per finding, the suite has no test for: step 6 of the write
 sequence (the file changes between the check and the replace – inject it through a seam or a

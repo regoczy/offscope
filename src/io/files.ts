@@ -6,22 +6,102 @@ import {
   fsyncSync,
   openSync,
   readFileSync,
+  readdirSync,
   realpathSync,
   renameSync,
   statSync,
   unlinkSync,
-  writeSync,
+  writeFileSync,
 } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import type { EncodingProblem } from '../core/validate';
 import { FileError } from './errors';
+import { processAlive } from './process';
 
-/** Reads the log file; `shown` is how error messages name it. */
-export function readLogFile(path: string, shown = path): string {
+/** A file's content: its text, or why its bytes are not UTF-8 (then `text` is empty). */
+export interface FileContent {
+  text: string;
+  encoding: EncodingProblem | null;
+}
+
+const LINE_FEED = 0x0a;
+
+/**
+ * Decodes UTF-8 strictly: a byte sequence that is not UTF-8 is reported, never replaced, so that
+ * an edit cannot silently change bytes it does not touch. A byte order mark is kept in the text.
+ */
+export function decodeUtf8(bytes: Uint8Array): FileContent {
+  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
   try {
-    return readFileSync(path, 'utf8');
+    return { text: decoder.decode(bytes), encoding: null };
+  } catch {
+    const utf16 =
+      (bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff);
+    // A line feed byte never occurs inside a multi-byte sequence: decode line by line to find it.
+    let line = 1;
+    let start = 0;
+    for (let i = 0; i <= bytes.length; i += 1) {
+      if (i < bytes.length && bytes[i] !== LINE_FEED) continue;
+      try {
+        decoder.decode(bytes.subarray(start, i));
+      } catch {
+        return { text: '', encoding: { utf16, line: utf16 ? null : line } };
+      }
+      line += 1;
+      start = i + 1;
+    }
+    return { text: '', encoding: { utf16, line: null } };
+  }
+}
+
+function readBytes(path: string, shown: string): Buffer {
+  try {
+    return readFileSync(path);
   } catch (error) {
     throw new FileError(`cannot read ${shown}: ${describeFsError(error)}`);
+  }
+}
+
+/** Reads a file as bytes (the input of `add`); `shown` is how error messages name it. */
+export function readInputFile(path: string, shown = path): Buffer {
+  return readBytes(path, shown);
+}
+
+/** Reads the log file; `shown` is how error messages name it. */
+export function readLogFile(path: string, shown = path): FileContent {
+  return decodeUtf8(readBytes(path, shown));
+}
+
+/** The pid in the name of a temporary file of `replaceFile` for the file `name`, or null. */
+function tempFilePid(entry: string, name: string): number | null {
+  const prefix = `.${name}.offscope-`;
+  if (!entry.startsWith(prefix) || !entry.endsWith('.tmp')) return null;
+  const match = /^(\d+)-[0-9a-f]{8}$/.exec(entry.slice(prefix.length, -4));
+  return match ? Number(match[1]) : null;
+}
+
+/**
+ * Removes temporary files that an earlier offscope process left next to `target` when it was killed
+ * between writing and renaming: those whose process no longer runs. Best effort.
+ */
+function removeLeftovers(target: string) {
+  let names: string[];
+  try {
+    names = readdirSync(dirname(target));
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    const pid = tempFilePid(name, basename(target));
+    if (pid === null || !Number.isSafeInteger(pid) || pid === process.pid || processAlive(pid)) {
+      continue;
+    }
+    try {
+      unlinkSync(join(dirname(target), name));
+    } catch {
+      // Gone already, or not ours to remove.
+    }
   }
 }
 
@@ -43,6 +123,7 @@ export async function replaceFile(path: string, content: string, shown = path): 
   } catch (error) {
     throw new FileError(`cannot write ${shown}: ${describeFsError(error)}`);
   }
+  removeLeftovers(target);
   const temp = join(
     dirname(target),
     `.${basename(target)}.offscope-${process.pid}-${randomBytes(4).toString('hex')}.tmp`,
@@ -50,7 +131,8 @@ export async function replaceFile(path: string, content: string, shown = path): 
   try {
     const fd = openSync(temp, 'wx', mode & 0o777);
     try {
-      writeSync(fd, content, null, 'utf8');
+      // Unlike a single writeSync call, writeFileSync writes until every byte is written.
+      writeFileSync(fd, content, 'utf8');
       fsyncSync(fd);
     } finally {
       closeSync(fd);

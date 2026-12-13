@@ -14,7 +14,7 @@ export function runCli(
   args: string[],
   cwd: string,
   env: NodeJS.ProcessEnv = {},
-  input = '',
+  input: string | Uint8Array = '',
 ): Promise<CliResult> {
   return new Promise((resolve) => {
     const child = execFile(

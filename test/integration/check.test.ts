@@ -1,8 +1,9 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { emptyLog } from '../../src/core/template';
-import { runCli } from '../helpers/cli';
+import { CLI, runCli } from '../helpers/cli';
 import { tempDir, writeFiles } from '../helpers/tmp';
 
 const ENTRY = (id: string, extra = '') => `  - id: ${id}
@@ -109,7 +110,7 @@ todos:
       errors: 1,
       warnings: 0,
       entries: { total: 2, open: 2, blocked: 0, wontfix: 0 },
-      baseline: { ref: 'HEAD', checked: false, reason: 'not inside a git work tree' },
+      baseline: { ref: 'HEAD', commit: null, checked: false, reason: 'not inside a git work tree' },
       diagnostics: [
         {
           code: 'id-duplicate',
@@ -131,7 +132,12 @@ todos:
     const json = JSON.parse(result.stdout) as Record<string, unknown>;
     expect(result.code).toBe(1);
     expect(json.entries).toBeNull();
-    expect(json.baseline).toEqual({ ref: null, checked: false, reason: 'disabled with --no-git' });
+    expect(json.baseline).toEqual({
+      ref: null,
+      commit: null,
+      checked: false,
+      reason: 'disabled with --no-git',
+    });
   });
 
   it('accepts CRLF line endings', async () => {
@@ -267,5 +273,65 @@ describe('the command line', () => {
     expect(result.code).toBe(2);
     expect(result.stderr).toContain(message);
     expect(result.stderr.split('\n')).toHaveLength(2);
+  });
+});
+
+/** Whether this file system ignores case (Windows, macOS by default). */
+function caseInsensitive(dir: string): boolean {
+  writeFileSync(join(dir, 'probe-CASE'), '');
+  return existsSync(join(dir, 'probe-case'));
+}
+
+describe('offscope check (R1 regressions)', () => {
+  it('reports a file that is not UTF-8 with its line (F1)', async () => {
+    const dir = repo({});
+    const text = Buffer.from(LOG([ENTRY('TODO-1')]));
+    const at = text.indexOf('title: Something') + 'title: Some'.length;
+    text[at] = 0xe9;
+    writeFileSync(join(dir, 'TODO.yaml'), text);
+    const result = await runCli(['check'], dir);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain('TODO.yaml:5: error: the file is not valid UTF-8');
+    expect(result.stderr).toContain('[encoding-invalid]');
+  });
+
+  it('names a UTF-16 file as such (F1)', async () => {
+    const dir = repo({});
+    const utf16 = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(emptyLog(), 'utf16le')]);
+    writeFileSync(join(dir, 'TODO.yaml'), utf16);
+    const result = await runCli(['check'], dir);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain('the file is UTF-16');
+  });
+
+  it('names a differently cased log file instead of sending the user to init (F21)', async () => {
+    const dir = repo({ 'todo.yaml': emptyLog() });
+    const result = await runCli(['check'], dir);
+    expect(result.code).toBe(2);
+    expect(result.stderr).toBe(
+      'offscope: found todo.yaml, but the log must be named TODO.yaml (exact case); rename it.\n',
+    );
+    if (caseInsensitive(dir)) {
+      const init = await runCli(['init'], dir);
+      expect(init.code).toBe(1);
+      expect(init.stderr).toContain('(as todo.yaml; the log must be named TODO.yaml in exact case');
+    }
+  });
+
+  it('stops quietly when the reader of its output goes away (F12)', async () => {
+    const entries = Array.from({ length: 3000 }, (_, i) =>
+      ENTRY(`TODO-${i + 1}`, '    priority: high\n'),
+    );
+    const dir = repo({ 'TODO.yaml': LOG(entries, 3001) });
+    const child = spawn(process.execPath, [CLI, 'check', '--json'], {
+      cwd: dir,
+      windowsHide: true,
+    });
+    let stderr = '';
+    child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString()));
+    child.stdout.once('data', () => child.stdout.destroy());
+    const code = await new Promise<number | null>((done) => child.on('close', done));
+    expect(stderr).toBe('');
+    expect(code).toBe(1);
   });
 });

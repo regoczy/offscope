@@ -2,7 +2,7 @@
 import { dirname } from 'node:path';
 import { checkLog } from '../core/check';
 import type { BaseInput, CheckResult } from '../core/check';
-import { localDate } from '../core/dates';
+import { latestDate } from '../core/dates';
 import { subjectOf } from '../core/diagnostics';
 import type { Diagnostic } from '../core/diagnostics';
 import type { EntryCounts } from '../core/validate';
@@ -26,14 +26,15 @@ export async function check(ctx: CommandContext, options: CheckOptions): Promise
   }
   const file = locateLogFile(ctx.cwd, options.file);
   const shown = displayPath(ctx.cwd, file);
-  const text = readLogFile(file, shown);
+  const content = readLogFile(file, shown);
   const base: BaseInput = options.noGit
     ? { kind: 'skipped', ref: null, reason: 'disabled with --no-git' }
     : await readBaseVersion(file, options.base ?? 'HEAD', options.base !== undefined);
 
   const result = checkLog({
-    text,
-    today: localDate(ctx.now),
+    text: content.text,
+    encoding: content.encoding,
+    latestDate: latestDate(ctx.now),
     pathExists: exactCaseExists(dirname(file)),
     base,
   });

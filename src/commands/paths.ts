@@ -13,7 +13,12 @@ export function locateLogFile(cwd: string, file: string | undefined): string {
       `no ${LOG_FILE_NAME} found in this directory or its parents (up to the repository root). Run "offscope init" to create one, or pass --file <path>.`,
     );
   }
-  return found;
+  if (!found.exact) {
+    throw new FileError(
+      `found ${displayPath(cwd, found.path)}, but the log must be named ${LOG_FILE_NAME} (exact case); rename it.`,
+    );
+  }
+  return found.path;
 }
 
 /** A path for output: relative to the working directory, with forward slashes. */

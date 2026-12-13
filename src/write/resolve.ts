@@ -77,8 +77,8 @@ export function resolveEntries(text: string, ids: readonly string[]): ResolveRes
   edits.push(...deleteItems(layout, deleted));
   let result = applyEdits(text, edits);
   // Deleting the last lines of a file without a final newline leaves the line break of the line
-  // that is now last; take it away so that the file still ends without one.
-  if (!lines.endsWithNewline) result = result.replace(/\r?\n$/, '');
+  // that is now last; take the trailing line breaks away so that the file still ends without one.
+  if (!lines.endsWithNewline) result = result.replace(/(?:\r?\n)+$/, '');
   return {
     text: result,
     changes,
@@ -154,8 +154,11 @@ function removeBlockers(
 }
 
 /**
- * Deletes whole entries, keeps comments outside them, and normalises the blank lines where the
- * deleted entries were: one separating run survives; none at the start or end of the list.
+ * Deletes whole entries and keeps the comments outside them. Blank lines are normalised per gap
+ * between the entries that stay (kept comments belong to the gap): blank runs that the deletion
+ * brings together become one – the last of them – and a run that touched a deleted entry goes at
+ * the start and at the end of the list. Every run that is left is one the file had before, so no
+ * gap grows.
  */
 function deleteItems(layout: LogLayout, deleted: Set<number>): TextEdit[] {
   if (deleted.size === 0) return [];
@@ -168,27 +171,14 @@ function deleteItems(layout: LogLayout, deleted: Set<number>): TextEdit[] {
   }
 
   const keptItems = items.filter((_, i) => !deleted.has(i));
-  const firstKept = keptItems[0]?.dashLine ?? Infinity;
-  const lastKept = keptItems.at(-1)?.region.last ?? -Infinity;
   const listStart = layout.todosKey.line + 1;
   const listEnd = (items.at(-1)?.region.last ?? listStart) + 1;
-
-  // Each junction: the kept lines around a run of deleted lines.
-  for (let line = listStart; line < listEnd; line += 1) {
-    if (!gone.has(line) || gone.has(line - 1)) continue;
-    let after = line;
-    while (gone.has(after)) after += 1;
-    const above: number[] = [];
-    for (let i = line - 1; i >= listStart && !gone.has(i) && lines.isBlank(i); i -= 1)
-      above.push(i);
-    const below: number[] = [];
-    for (let i = after; i < lines.count && !gone.has(i) && lines.isBlank(i); i += 1) below.push(i);
-    let drop: number[];
-    if (line < firstKept) drop = below;
-    else if (line > lastKept) drop = above;
-    else drop = above.length > 0 && below.length > 0 ? above : [];
-    for (const i of drop) gone.add(i);
+  let from = listStart;
+  for (const [i, item] of keptItems.entries()) {
+    normaliseGap(lines, gone, from, item.region.first, i === 0, false);
+    from = item.region.last + 1;
   }
+  normaliseGap(lines, gone, from, listEnd, keptItems.length === 0, true);
 
   const edits: TextEdit[] = [];
   const sorted = [...gone].sort((a, b) => a - b);
@@ -204,4 +194,61 @@ function deleteItems(layout: LogLayout, deleted: Set<number>): TextEdit[] {
     edits.push({ start: colon + 1, end: colon + 1, text: ' []' });
   }
   return edits;
+}
+
+interface BlankRun {
+  lines: number[];
+  /** Next to a deleted line in the original, or made of runs that the deletion brought together. */
+  touched: boolean;
+}
+
+/**
+ * Normalises the lines `[start, end)` – a gap between kept entries – once the `gone` lines in it are
+ * deleted; adds the blank lines to delete to `gone`. `atStart`/`atEnd`: no kept entry above/below.
+ */
+function normaliseGap(
+  lines: Lines,
+  gone: Set<number>,
+  start: number,
+  end: number,
+  atStart: boolean,
+  atEnd: boolean,
+) {
+  let deletes = false;
+  for (let i = start; i < end; i += 1) if (gone.has(i)) deletes = true;
+  if (!deletes) return;
+
+  // What is left of the gap, in order: blank runs and the other lines (comments) between them.
+  const left: (BlankRun | number)[] = [];
+  let afterDeleted = false;
+  for (let i = start; i < end; i += 1) {
+    const last = left.at(-1);
+    const run = typeof last === 'object' ? last : null;
+    if (gone.has(i)) {
+      if (run) run.touched = true;
+      afterDeleted = true;
+      continue;
+    }
+    if (!lines.isBlank(i)) {
+      left.push(i);
+      afterDeleted = false;
+      continue;
+    }
+    if (run && afterDeleted) {
+      // Two blank runs meet where an entry was: keep the later one.
+      for (const line of run.lines) gone.add(line);
+      run.lines = [i];
+    } else if (run) {
+      run.lines.push(i);
+    } else {
+      left.push({ lines: [i], touched: afterDeleted });
+    }
+    afterDeleted = false;
+  }
+
+  const first = left[0];
+  if (atStart && typeof first === 'object' && first.touched)
+    for (const l of first.lines) gone.add(l);
+  const last = left.at(-1);
+  if (atEnd && typeof last === 'object' && last.touched) for (const l of last.lines) gone.add(l);
 }

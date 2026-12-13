@@ -1,9 +1,10 @@
 /** `offscope init`: create an empty v1 log; never overwrite one. */
 import { writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { LOG_FILE_NAME } from '../core/model';
 import { emptyLog } from '../core/template';
 import { FileError } from '../io/errors';
+import { caseVariant, directoryNames } from '../io/discover';
 import { describeFsError } from '../io/files';
 import type { CommandContext, CommandOptions } from './context';
 import { displayPath } from './paths';
@@ -17,7 +18,13 @@ export function init(ctx: CommandContext, options: CommandOptions): number {
     writeFileSync(target, emptyLog(), { encoding: 'utf8', flag: 'wx' });
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
-      ctx.err(`offscope: ${shown} already exists; nothing was changed.\n`);
+      // On a case-insensitive file system the existing file may be spelled differently.
+      const variant = caseVariant(directoryNames(dirname(target)), basename(target));
+      const hint =
+        variant === null
+          ? ''
+          : ` (as ${variant}; the log must be named ${basename(target)} in exact case - rename it)`;
+      ctx.err(`offscope: ${shown} already exists${hint}; nothing was changed.\n`);
       return 1;
     }
     throw new FileError(`cannot create ${shown}: ${describeFsError(error)}`);

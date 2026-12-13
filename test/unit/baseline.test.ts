@@ -19,10 +19,16 @@ const log = (nextId: number, ids: string[], prefix = '') =>
   `version: 1\n${prefix}next_id: ${nextId}\ntodos:${ids.length ? `\n${ids.map(entry).join('')}` : ' []\n'}`;
 
 function check(text: string, base: BaseInput) {
-  return checkLog({ text, today: '2026-12-13', pathExists: () => true, base });
+  return checkLog({ text, latestDate: '2026-12-13', pathExists: () => true, base });
 }
 
-const at = (text: string): BaseInput => ({ kind: 'text', ref: 'HEAD', text });
+const at = (text: string): BaseInput => ({
+  kind: 'text',
+  ref: 'HEAD',
+  commit: 'c0ffee',
+  mergeBase: false,
+  text,
+});
 
 describe('readBase', () => {
   it('reads a v1 log', () => {
@@ -56,7 +62,7 @@ describe('baseline rules', () => {
   it('passes when entries were added and resolved normally', () => {
     const result = check(log(6, ['TODO-2', 'TODO-5']), at(log(5, ['TODO-1', 'TODO-2'])));
     expect(result.diagnostics).toEqual([]);
-    expect(result.baseline).toEqual({ ref: 'HEAD', checked: true, reason: null });
+    expect(result.baseline).toEqual({ ref: 'HEAD', commit: 'c0ffee', checked: true, reason: null });
   });
 
   it('reports a lowered next_id', () => {
@@ -94,6 +100,7 @@ describe('baseline rules', () => {
     expect(result.diagnostics).toEqual([]);
     expect(result.baseline).toEqual({
       ref: 'HEAD',
+      commit: null,
       checked: false,
       reason: 'the version at HEAD is not a readable v1 log',
     });
@@ -113,6 +120,7 @@ describe('baseline rules', () => {
     });
     expect(result.baseline).toEqual({
       ref: null,
+      commit: null,
       checked: false,
       reason: 'disabled with --no-git',
     });

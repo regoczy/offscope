@@ -10,11 +10,21 @@ import type { EntryCounts, ValidateInput } from './validate';
 
 /** The base version as the caller found it. */
 export type BaseInput =
-  | { kind: 'text'; ref: string; text: string }
+  | {
+      kind: 'text';
+      ref: string;
+      /** The commit the text was read from. */
+      commit: string;
+      /** True when `commit` is the merge base of `ref` and HEAD rather than `ref` itself. */
+      mergeBase: boolean;
+      text: string;
+    }
   | { kind: 'skipped'; ref: string | null; reason: string };
 
 export interface BaselineOutcome {
   ref: string | null;
+  /** The commit the base version was read from; null when the baseline did not run. */
+  commit: string | null;
   checked: boolean;
   /** Why the baseline rules did not run; null when they did. */
   reason: string | null;
@@ -38,20 +48,23 @@ export function checkLog(input: CheckInput): CheckResult {
   let baseline: BaselineOutcome;
 
   if (input.base.kind === 'skipped') {
-    baseline = { ref: input.base.ref, checked: false, reason: input.base.reason };
-  } else if (result.facts === null) {
-    baseline = { ref: input.base.ref, checked: false, reason: 'the current file is not readable' };
+    baseline = { ref: input.base.ref, commit: null, checked: false, reason: input.base.reason };
   } else {
-    const base = readBase(input.base.text);
-    if (base === null) {
+    const { ref, commit, mergeBase } = input.base;
+    const where = mergeBase ? `the merge base with ${ref}` : ref;
+    const base = result.facts === null ? null : readBase(input.base.text);
+    if (result.facts === null) {
+      baseline = { ref, commit: null, checked: false, reason: 'the current file is not readable' };
+    } else if (base === null) {
       baseline = {
-        ref: input.base.ref,
+        ref,
+        commit: null,
         checked: false,
-        reason: `the version at ${input.base.ref} is not a readable v1 log`,
+        reason: `the version at ${where} is not a readable v1 log`,
       };
     } else {
-      diagnostics.push(...checkBaseline(result.facts, base, input.base.ref));
-      baseline = { ref: input.base.ref, checked: true, reason: null };
+      diagnostics.push(...checkBaseline(result.facts, base, where));
+      baseline = { ref, commit, checked: true, reason: null };
     }
   }
 

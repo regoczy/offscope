@@ -57,19 +57,10 @@ export function addEntry(text: string, fields: Record<string, unknown>, today: s
     if (isSeq(valueNode) && valueNode.items.length > 0) {
       throw new LayoutError('the todos list is written in flow style ([...])');
     }
-    if (isSeq(valueNode) || (isScalar(valueNode) && valueNode.value === null)) {
-      // `todos: []`, `todos: null`, `todos: ~` or a bare `todos:` – remove the value, keep any
-      // comment on the line, and start a block list below it.
-      const range = valueNode.range;
-      if (range && range[1] > range[0]) {
-        let start = range[0];
-        while (start > layout.todosKey.end && /[ \t]/.test(text[start - 1] ?? '')) start -= 1;
-        edits.push({ start, end: range[1], text: '' });
-      }
-    } else {
+    if (!isSeq(valueNode) && !(isScalar(valueNode) && valueNode.value === null)) {
       throw new LayoutError('the todos value is not a list');
     }
-    edits.push(insertAfterLine(layout, layout.todosKey.line, block));
+    edits.push(...replaceEmptyValue(layout, valueNode.range, block));
   }
 
   return {
@@ -79,6 +70,42 @@ export function addEntry(text: string, fields: Record<string, unknown>, today: s
     entry,
     expected: { ...value, next_id: nextId + 1, todos: [...todos, entry] },
   };
+}
+
+/**
+ * `todos: []`, `todos: null`, `todos: ~` or a bare `todos:` – removes the value, keeps a comment
+ * on the key's line, and starts a block list below it. A value on the lines after the key
+ * (`todos:\n  []`) is replaced by the list; a value that starts on the key's line and ends on a
+ * later one (`todos: [\n]`) is removed, and the list starts after its last line.
+ */
+function replaceEmptyValue(
+  layout: LogLayout,
+  range: [number, number, number] | null | undefined,
+  block: string,
+): TextEdit[] {
+  const { lines, todosKey } = layout;
+  const { text } = lines;
+  if (!range || range[1] <= range[0]) return [insertAfterLine(layout, todosKey.line, block)];
+  const first = lines.lineOf(range[0]);
+  const last = lines.lineOf(range[1] - 1);
+  if (first === todosKey.line) {
+    let start = range[0];
+    while (start > todosKey.end && /[ \t]/.test(text[start - 1] ?? '')) start -= 1;
+    return [{ start, end: range[1], text: '' }, insertAfterLine(layout, last, block)];
+  }
+  const before = text.slice(lines.start(first), range[0]);
+  const after = lines.content(last).slice(range[1] - lines.start(last));
+  if (before.trim() !== '' || after.trim() !== '') {
+    throw new LayoutError('the empty todos value shares its line with other text');
+  }
+  const atEnd = lines.end(last) === text.length && !lines.endsWithNewline;
+  return [
+    {
+      start: lines.start(first),
+      end: lines.end(last),
+      text: atEnd ? block.slice(0, -lines.eol.length) : block,
+    },
+  ];
 }
 
 /** Inserts `block` (ending with a line break) after line `line`, minding a missing final newline. */

@@ -12,6 +12,7 @@ interface CodeInfo {
 }
 
 export const CODES = {
+  'encoding-invalid': { severity: 'error', rule: '1' },
   'yaml-invalid': { severity: 'error', rule: '1' },
   'root-not-mapping': { severity: 'error', rule: '1' },
   'root-unknown-key': { severity: 'error', rule: '1' },
@@ -101,20 +102,64 @@ export function sortDiagnostics(list: readonly Diagnostic[]): Diagnostic[] {
     .map(({ d }) => d);
 }
 
-/** Renders a value for a message: short, single line, ASCII. */
+const NAMED_ESCAPES: Record<string, string> = {
+  '\n': '\\n',
+  '\r': '\\r',
+  '\t': '\\t',
+  '\\': '\\\\',
+  '"': '\\"',
+};
+
+/**
+ * The text as escaped pieces, one per character (a surrogate pair is one character): backslashes,
+ * control and non-ASCII characters are escaped (`\\`, `\n`, `\u00e9`), and `"` too when `quotes`.
+ */
+function escapedPieces(text: string, quotes: boolean): string[] {
+  const pieces: string[] = [];
+  for (const char of text) {
+    const plain = char >= ' ' && char <= '~' && char !== '\\' && (char !== '"' || !quotes);
+    if (plain) {
+      pieces.push(char);
+      continue;
+    }
+    const units = Array.from({ length: char.length }, (_, i) => char.charCodeAt(i));
+    pieces.push(
+      NAMED_ESCAPES[char] ?? units.map((u) => `\\u${u.toString(16).padStart(4, '0')}`).join(''),
+    );
+  }
+  return pieces;
+}
+
+/** Joins escaped pieces, cut after a whole piece so that the result and `suffix` fit in `max`. */
+function fit(pieces: readonly string[], max: number, suffix: string): string {
+  const all = pieces.join('');
+  if (all.length <= max) return all;
+  let result = '';
+  for (const piece of pieces) {
+    if (result.length + piece.length + suffix.length > max) break;
+    result += piece;
+  }
+  return result + suffix;
+}
+
+/**
+ * Makes text from outside offscope – a library's message, which may quote the file – safe for a
+ * message: one ASCII line without control characters, at most `maxLength` characters.
+ */
+export function sanitize(text: string, maxLength = 200): string {
+  return fit(escapedPieces(text, false), maxLength, '...');
+}
+
+/**
+ * Renders a value for a message: short, single line, ASCII. Strings are quoted, and a quote or a
+ * backslash inside them is escaped, so the end of the value is never ambiguous.
+ */
 export function show(value: unknown, maxLength = 60): string {
-  let text: string;
-  if (value === null || value === undefined) text = 'empty';
-  else if (typeof value === 'string') text = `"${value}"`;
-  else if (typeof value === 'number' || typeof value === 'boolean') text = String(value);
-  else if (Array.isArray(value)) text = 'a list';
-  else if (typeof value === 'object') text = 'a mapping';
-  else text = typeof value;
-  // Escape control characters and non-ASCII so that the message stays on one line and legacy
-  // consoles do not garble it; keep it short.
-  text = text.replace(/[^\x20-\x7e]/g, (c) => {
-    const named: Record<string, string> = { '\n': '\\n', '\r': '\\r', '\t': '\\t' };
-    return named[c] ?? `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`;
-  });
-  return text.length > maxLength ? `${text.slice(0, maxLength - 3)}...` : text;
+  if (typeof value === 'string')
+    return `"${fit(escapedPieces(value, true), maxLength - 2, '...')}"`;
+  if (value === null || value === undefined) return 'empty';
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  if (Array.isArray(value)) return 'a list';
+  if (typeof value === 'object') return 'a mapping';
+  return typeof value;
 }

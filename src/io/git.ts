@@ -3,6 +3,7 @@
  * Git always runs without a shell, with an argument array.
  */
 import { execFile } from 'node:child_process';
+import { realpathSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
 import type { BaseInput } from '../core/check';
 import { UsageError } from './errors';
@@ -28,25 +29,46 @@ function git(args: string[], cwd: string): Promise<GitResult> {
   });
 }
 
+/** The file's path as the file system spells it (its real case), so that git finds it. */
+function realSpelling(file: string): string {
+  try {
+    return realpathSync.native(file);
+  } catch {
+    return file;
+  }
+}
+
 /**
- * The content of the log file at `ref`. `explicit` is true when the user passed `--base`: a ref
- * that does not resolve is then a usage error instead of a silent skip.
+ * The content of the log file at the base. `explicit` is true when the user passed `--base`: the
+ * base is then the merge base of `ref` and HEAD (the point the branch started from, so that
+ * progress on the target branch since then does not count against the branch), and a baseline
+ * that cannot run because git is missing, the directory is not a work tree, or `ref` does not
+ * resolve is a usage error instead of a silent skip.
  */
 export async function readBaseVersion(
   file: string,
   ref: string,
   explicit: boolean,
 ): Promise<BaseInput> {
-  const cwd = dirname(file);
-  const name = basename(file);
+  const real = realSpelling(file);
+  const cwd = dirname(real);
+  const name = basename(real);
   const skip = (reason: string): BaseInput => ({ kind: 'skipped', ref, reason });
+  const refuse = (reason: string): never => {
+    throw new UsageError(`--base ${ref}: ${reason}; the git comparison cannot run.`);
+  };
 
   if (explicit && ref.startsWith('-')) {
     throw new UsageError(`--base: "${ref}" is not a git ref.`);
   }
   const inside = await git(['rev-parse', '--is-inside-work-tree'], cwd);
-  if (inside.missing) return skip('git is not available');
-  if (!inside.ok || inside.stdout.trim() !== 'true') return skip('not inside a git work tree');
+  if (inside.missing)
+    return explicit ? refuse('git is not available') : skip('git is not available');
+  if (!inside.ok || inside.stdout.trim() !== 'true') {
+    return explicit
+      ? refuse('the log file is not inside a git work tree')
+      : skip('not inside a git work tree');
+  }
 
   const tracked = await git(['ls-files', '--error-unmatch', '--', name], cwd);
   if (!tracked.ok) return skip('the log file is not tracked by git');
@@ -60,8 +82,19 @@ export async function readBaseVersion(
     }
     return skip(`${ref} does not resolve to a commit`);
   }
+  let commit = resolved.stdout.trim();
+  if (explicit) {
+    const base = await git(['merge-base', commit, 'HEAD'], cwd);
+    if (!base.ok || base.stdout.trim() === '') {
+      throw new UsageError(
+        `--base: "${ref}" and HEAD have no common history here. In CI, fetch more history (for example with a full-depth checkout).`,
+      );
+    }
+    commit = base.stdout.trim();
+  }
 
-  const shown = await git(['show', `${resolved.stdout.trim()}:./${name}`], cwd);
-  if (!shown.ok) return skip(`the log file does not exist at ${ref}`);
-  return { kind: 'text', ref, text: shown.stdout };
+  const shown = await git(['show', `${commit}:./${name}`], cwd);
+  if (!shown.ok)
+    return skip(`the log file does not exist at ${explicit ? `the merge base with ${ref}` : ref}`);
+  return { kind: 'text', ref, commit, mergeBase: explicit, text: shown.stdout };
 }
