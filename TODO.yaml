@@ -3,7 +3,7 @@
 # Add: `offscope add` · Fixed: `offscope resolve <id>` · After hand edits: `offscope check`
 # There is no "done" status: resolving an entry deletes it (git history is the record).
 version: 1
-next_id: 13
+next_id: 14
 todos:
   - id: TODO-9
     title: related treats a path whose directories above the root differ in case as outside on macOS
@@ -29,4 +29,26 @@ todos:
       directory, so the root is a prefix of the very path it compares (R3 F12).
       Reachable only through the CLI, with an absolute argument or --file
       spelled differently above the root than the working directory.
+    logged: 2026-12-14
+  - id: TODO-13
+    title: README presents /plugin as the install path without saying the VS Code extension lacks it
+    type: improvement
+    status: open
+    severity: low
+    area: docs
+    files:
+      - README.md
+    finding: >-
+      The "Claude Code plugin" section of README.md leads with the /plugin slash
+      commands and gives the `claude plugin` shell commands only as an
+      alternative. In the Claude Code VS Code extension, /plugin answers "isn't
+      available in this environment", so a reader there tries the first
+      instruction, fails, and has to notice the shell variant further down.
+    trigger: >-
+      The next change to the README's plugin section.
+    notes: >-
+      Say that /plugin works in the terminal CLI only and that the VS Code
+      extension (and other IDE integrations) install through the `claude plugin`
+      shell commands; possibly lead with the shell commands, which work
+      everywhere.
     logged: 2026-12-14
