@@ -425,7 +425,7 @@ merge `check` reports the duplicate, and one entry is renumbered by hand.
 | S7 | Packaging, documentation, release readiness | build | S6, O1 | ☑ |
 | R3 | Review: plugin, packaging, whole project | review | S7 | ☑ |
 | R3-fix | Fix pass for R3 | fix | R3 | ☑ |
-| P | Publish 0.1.0 (user action) | release | R3-fix | ☐ |
+| P | Publish 0.1.0 (user action) | release | R3-fix | ☑ |
 | A1 | Adopt in done-day (pilot) | rollout | P | ☐ |
 | A2 | Adopt in app-skeleton | rollout | A1 | ☐ |
 
