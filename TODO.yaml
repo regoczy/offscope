@@ -1,8 +1,9 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/regoczy/offscope/main/schema/offscope.v1.schema.json
 # Out-of-scope findings log, managed by offscope.
 # Add: `offscope add` · Fixed: `offscope resolve <id>` · After hand edits: `offscope check`
 # There is no "done" status: resolving an entry deletes it (git history is the record).
 version: 1
-next_id: 11
+next_id: 13
 todos:
   - id: TODO-1
     title: The bundled CLI is about 1 MB, mostly zod
@@ -16,7 +17,9 @@ todos:
       dist/offscope.mjs is about 1 MB unminified; most of it is zod, of which check uses only a few
       string, enum and array schemas. Install size and the start-up time of every hook call grow
       with it.
-    trigger: S7 (packaging), or when hook start-up time is measured in S6.
+    trigger: >-
+      A measured need: hook start-up or install size noticed by a user, or R3. S7
+      left it unminified by the user's decision; a hook run takes about 0.1 s.
     notes: >-
       Measure first. Options: minify the bundle, or import from zod/mini; the JSON Schema
       generation of S3 must keep working.
@@ -85,4 +88,42 @@ todos:
       Check whether the current skill frontmatter offers a condition such as
       "paths" that limits when a skill is offered; otherwise sharpen the
       description so it names TODO.yaml first.
+    logged: 2026-12-14
+  - id: TODO-11
+    title: The internal-error message asks for a report but names no place to send it
+    type: improvement
+    status: open
+    severity: low
+    area: cli
+    files:
+      - src/cli.ts
+    finding: >-
+      An unexpected failure prints "This is a bug in offscope; please report it
+      with the command that caused it." Since S7 the package has an issue
+      tracker (package.json bugs.url), but the message does not name it, so a
+      user has to look it up.
+    trigger: >-
+      The next change to the CLI's error handling, or R3.
+    notes: >-
+      Name https://github.com/regoczy/offscope/issues in the message; keep it
+      one line plus the hint.
+    logged: 2026-12-14
+  - id: TODO-12
+    title: The plugin has no icon
+    type: improvement
+    status: open
+    severity: low
+    area: plugin
+    files:
+      - .claude-plugin/plugin.json
+    finding: >-
+      "claude plugin validate" warns ICON_MISSING: the plugin directory
+      catalogue looks for a square PNG (512 to 2048 px) at
+      .claude-plugin/icon.png or an icon field in plugin.json. The plugin works
+      without one; a listing would show a placeholder.
+    trigger: >-
+      Before the plugin is submitted to a plugin directory, or a user asks.
+    notes: >-
+      The validator says the icon is taken only the first time the plugin is
+      submitted, so add it before that.
     logged: 2026-12-14

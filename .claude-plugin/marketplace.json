@@ -1,0 +1,14 @@
+{
+  "name": "offscope",
+  "owner": { "name": "Richárd Regőczy", "url": "https://github.com/regoczy" },
+  "description": "The offscope plugin: an out-of-scope findings log for AI coding sessions.",
+  "plugins": [
+    {
+      "name": "offscope",
+      "description": "Out-of-scope findings log for AI coding sessions: the logging convention as a skill, validation of TODO.yaml after every edit, and the open entries of a file when it is touched.",
+      "source": { "source": "npm", "package": "offscope" },
+      "homepage": "https://github.com/regoczy/offscope",
+      "license": "MIT"
+    }
+  ]
+}

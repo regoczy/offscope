@@ -8,7 +8,8 @@ the behaviour it adds or changes.
 - **Implemented:** `init`, `check` (S1) · `add`, `resolve` (S2) · fixes of the R1 review (R1-fix) ·
   `list`, `related`, `schema`, `render --format md` (S3) · `render --format html`, `view` (S4) ·
   `history` and the Resolved tab (S5) · fixes of the R2 review (R2-fix) · `guide`, `hook` and
-  the Claude Code plugin (S6).
+  the Claude Code plugin (S6) · the npm package, the plugin marketplace, the schema URL and the
+  release workflow (S7).
 
 ## Terminology
 
@@ -22,6 +23,7 @@ the behaviour it adds or changes.
 ## File format v1
 
 ```yaml
+# yaml-language-server: $schema=https://raw.githubusercontent.com/regoczy/offscope/main/schema/offscope.v1.schema.json
 # Out-of-scope findings log, managed by offscope.
 # Add: `offscope add` · Fixed: `offscope resolve <id>` · After hand edits: `offscope check`
 # There is no "done" status: resolving an entry deletes it (git history is the record).
@@ -71,7 +73,9 @@ expansions); merge keys (`<<`) are not supported and are read as an ordinary –
 | `next_id` | yes | Integer ≥ 1, written in plain decimal (`16`, not `0x10`, `1e1` or `016`): the number the next new entry gets. Only ever increases; deleting an entry never frees its id. |
 | `todos` | yes | List of entries. An empty log is `todos: []`; a bare `todos:` (null) is accepted as empty. |
 
-Unknown top-level keys are errors. The leading comment is free text and is never parsed.
+Unknown top-level keys are errors. The leading comment is free text and is never parsed. Its first
+line, in a log created by `init`, is the modeline that points editors with the YAML language server
+at the [JSON Schema](#json-schema); a log works the same without it.
 
 ### Entry fields
 
@@ -274,7 +278,7 @@ names such a file too when it refuses to create `TODO.yaml` over it.
 
 | Command | Status | Purpose |
 |---|---|---|
-| `init [--file <path>]` | S1 | Create an empty v1 log – the header comment, `version: 1`, `next_id: 1`, `todos: []`, LF line endings – at `TODO.yaml` in the working directory, or at `--file`. Never overwrites: an existing file → exit 1, nothing changed. A missing parent directory → exit 2. |
+| `init [--file <path>]` | S1, S7 | Create an empty v1 log – the header comment (its first line the schema modeline `# yaml-language-server: $schema=<schema URL>`), `version: 1`, `next_id: 1`, `todos: []`, LF line endings – at `TODO.yaml` in the working directory, or at `--file`. Never overwrites: an existing file → exit 1, nothing changed. A missing parent directory → exit 2. |
 | `check [--strict] [--base <ref>] [--no-git] [--json]` | S1 | Validate the log file (see Validation rules). `--base` and `--no-git` exclude each other. |
 | `add [--from <file>]` | S2 | Add one entry, read as a YAML or JSON mapping from stdin or `--from`; print the assigned id. See [add](#add). |
 | `resolve <id>…` | S2 | Delete entries and unblock the entries that waited on them. See [resolve](#resolve). |
@@ -733,7 +737,12 @@ relates values or needs the outside world – the upper bound of an id's number 
 schema accepts `TODO-99999999999999999999`, `check` reports `id-invalid`), references in
 `blocked_by`, ids against `next_id`,
 duplicates, prefixes, real calendar dates, the future, path syntax and existence, git history.
-`check` remains the authority. The schema has no `$id` yet.
+`check` remains the authority.
+
+The schema's `$id` is its stable public address, served from the main branch of the repository:
+`https://raw.githubusercontent.com/regoczy/offscope/main/schema/offscope.v1.schema.json`. It never changes within format v1; `init` writes it into the modeline of every new log.
+The npm package also contains the file (`node_modules/offscope/schema/offscope.v1.schema.json`),
+which a modeline may name with a path relative to the log instead.
 
 ### `history`
 
@@ -945,8 +954,9 @@ finds it ([discovery](#log-file-discovery)), exact name only.
 
 The package root is the plugin root:
 
-- `.claude-plugin/plugin.json` - the manifest (`name: offscope`, description, licence, keywords;
-  version and marketplace entry follow with the release).
+- `.claude-plugin/plugin.json` - the manifest (`name: offscope`, `version` - always the package's
+  version, which is how Claude Code notices an update of an npm-sourced plugin - description,
+  author, homepage, repository, licence, keywords).
 - `hooks/hooks.json` - `SessionStart` (no matcher: every source) and `PostToolUse` with the
   matcher `Edit|Write|NotebookEdit`, both running `node` with the arguments
   `${CLAUDE_PLUGIN_ROOT}/dist/offscope.mjs` and `hook` in exec form (no shell, also on Windows),
@@ -961,6 +971,35 @@ The package root is the plugin root:
 
 The plugin always runs the CLI of its own package; `dist/` is built, not committed. During
 development: `npm run build`, then `claude --plugin-dir <this repository>`.
+
+The repository is also a plugin marketplace: `.claude-plugin/marketplace.json` (marketplace name
+`offscope`) lists the one plugin with the npm package as its source
+(`{"source": "npm", "package": "offscope"}`, no version: the latest release). Claude Code fetches the
+package with npm, without install scripts; it has no dependencies to install. Install:
+`/plugin marketplace add regoczy/offscope`, then `/plugin install offscope@offscope`. The
+marketplace file itself is not part of the npm package.
+
+## Package and release
+
+The npm package `offscope` is the CLI and the plugin at once:
+
+- `bin`: `offscope` → `dist/offscope.mjs` (a Node script with a shebang; npm creates the `.cmd`
+  shim on Windows). No `main` or `exports`: there is no programmatic API.
+- Contents (the `files` allow-list, plus what npm always adds): `dist/offscope.mjs`,
+  `dist/THIRD-PARTY-NOTICES.txt`, `schema/offscope.v1.schema.json`, `.claude-plugin/plugin.json`,
+  `hooks/hooks.json`, `skills/log/SKILL.md`, `skills/fix/SKILL.md`, `README.md`, `LICENSE`,
+  `CHANGELOG.md`, `package.json`. A smoke test compares the packed file list with this one.
+- No runtime dependencies: `yaml` and `zod` are bundled into `dist/offscope.mjs`. The build writes
+  their licence texts to `dist/THIRD-PARTY-NOTICES.txt` (every package under `node_modules` that
+  contributes code to the bundle; the build fails when one has no licence file).
+- `engines.node`: `>=22`. `prepack` builds `dist/`, so `npm pack` and `npm publish` never ship a
+  stale bundle.
+- Release: pushing a tag `v<version>` runs `.github/workflows/release.yml` – the tag must equal
+  `v` + the package version, the gate runs, and `npm publish` authenticates through npm trusted
+  publishing (OIDC, no stored token), which adds a provenance attestation. The trusted publisher is
+  configured on npmjs.com after the first publish, which is manual.
+- Versions: `package.json` and `.claude-plugin/plugin.json` carry the same version (a test keeps
+  them equal); `CHANGELOG.md` lists the changes per version.
 
 ## Writing the log
 
@@ -1136,3 +1175,11 @@ the reason.
 | 74 | S6 | A hook check of an edited log includes the git baseline; warnings are not reported; the related-file notice is silent while the log has errors. | A hand edit that reuses an id is what the baseline catches; a missing path is not a reason to interrupt; a log with errors cannot be trusted to name entries. |
 | 75 | S6 | `skills/log/SKILL.md` is kept equal to the guide by a golden-style test (`OFFSCOPE_UPDATE_GOLDEN=1`), not by a build script; `plugin.json` has no version yet. | The skill must be committed (no build step runs on plugin install); the version belongs to the release (S7). |
 | 76 | S6 | The HTML page's copy prompt takes its "run offscope as" wording from the guide. | One source for how a session runs the CLI (TODO-7). |
+| 77 | S7 | The repository URL (`https://github.com/regoczy/offscope`) was given by the user before the remote existed (O1); the plan takes it from `git remote get-url origin`. | The metadata, badges and marketplace needed it; nothing is pushed in S7. |
+| 78 | S7 | The schema's public URL is the raw file on the repository's main branch, also its `$id`. Decided by the user. | First-party, no CDN; the v1 schema only gains descriptions within v1. |
+| 79 | S7 | The modeline is the first line of the header `init` writes (`LOG_HEADER`), so the rollout's "standard header" includes it. | The plan asks for it as the first line of a new log; one header for both. |
+| 80 | S7 | The build writes `dist/THIRD-PARTY-NOTICES.txt` with the licences of the bundled packages; the package ships it. | zod (MIT) and yaml (ISC) require their notice in copies; the bundle carried none. |
+| 81 | S7 | `plugin.json` carries the package version, and the marketplace entry names no version (latest). | Claude Code takes the plugin version from `plugin.json` first and detects updates by it; an npm source without one is `unknown`. |
+| 82 | S7 | The smoke tests run in `npm test` (so in the gate): `npm pack` and an offline install of the tarball. | The package's contents are part of the contract; a separate script would be skipped. |
+| 83 | S7 | The release workflow upgrades npm to 11 before publishing. | Trusted publishing needs npm 11.5.1 or later; the npm bundled with Node may be older. |
+| 84 | S7 | The bundle stays unminified (TODO-1 stays open). Decided by the user. | A hook run already takes about 0.1 s; S7 adds no features. |

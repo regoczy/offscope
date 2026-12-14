@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import * as prettier from 'prettier';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { emptyLog } from '../../src/core/template';
+import { emptyLog, LOG_HEADER } from '../../src/core/template';
 import { runCli } from '../helpers/cli';
 import { commitAll, git, gitEnv, initRepo } from '../helpers/git';
 import { tempDir, writeFiles } from '../helpers/tmp';
@@ -167,7 +167,7 @@ describe('offscope add', () => {
     expect(result.code).toBe(1);
     expect(result.stderr).toBe(
       [
-        'TODO.yaml:5: error: "next_id" is 0; expected a whole number of at least 1. [next-id-invalid]',
+        `TODO.yaml:${LOG_HEADER.length + 2}: error: "next_id" is 0; expected a whole number of at least 1. [next-id-invalid]`,
         '  Set it to one more than the highest id ever issued in this log (check git history: ids are never reused).',
         'offscope: TODO.yaml has 1 error; fix them first ("offscope check" lists them). Nothing was added.',
         '',
@@ -299,7 +299,7 @@ describe('offscope add (R1 regressions)', () => {
   });
 
   it('keeps a byte order mark and every other byte outside the edit', async () => {
-    const log = `\uFEFF# Caf\u00e9 \u00b7 header\n${emptyLog().split('\n').slice(3).join('\n')}`;
+    const log = `\uFEFF# Caf\u00e9 \u00b7 header\n${emptyLog().split('\n').slice(LOG_HEADER.length).join('\n')}`;
     const dir = project(log);
     expect((await runCli(['add'], dir, {}, INPUT)).code).toBe(0);
     const after = readFileSync(join(dir, 'TODO.yaml'));

@@ -14,7 +14,11 @@ describe('offscope init', () => {
     const text = readFileSync(join(dir, 'TODO.yaml'), 'utf8');
     expect(text).toBe(emptyLog());
     expect(text).not.toContain('\r');
-    expect(text.split('\n').slice(3)).toEqual(['version: 1', 'next_id: 1', 'todos: []', '']);
+    const lines = text.split('\n');
+    expect(lines[0]).toBe(
+      '# yaml-language-server: $schema=https://raw.githubusercontent.com/regoczy/offscope/main/schema/offscope.v1.schema.json',
+    );
+    expect(lines.slice(4)).toEqual(['version: 1', 'next_id: 1', 'todos: []', '']);
     expect((await runCli(['check'], dir)).code).toBe(0);
   });
 

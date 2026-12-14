@@ -1,5 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/regoczy/offscope/main/schema/offscope.v1.schema.json",
   "title": "offscope log, format version 1",
   "description": "An out-of-scope findings log (TODO.yaml), managed by offscope. This schema covers the structure of the file; \"offscope check\" is the authority on every rule.",
   "type": "object",

@@ -1,9 +1,41 @@
 {
   "name": "offscope",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Out-of-scope findings log for AI coding sessions: one format, one CLI, one Claude Code plugin.",
-  "type": "module",
+  "keywords": [
+    "todo",
+    "findings",
+    "out-of-scope",
+    "tech-debt",
+    "yaml",
+    "cli",
+    "claude-code",
+    "claude-code-plugin",
+    "ai-coding"
+  ],
+  "homepage": "https://github.com/regoczy/offscope#readme",
+  "bugs": {
+    "url": "https://github.com/regoczy/offscope/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/regoczy/offscope.git"
+  },
   "license": "MIT",
+  "author": "Richárd Regőczy",
+  "type": "module",
+  "bin": {
+    "offscope": "dist/offscope.mjs"
+  },
+  "files": [
+    "dist/offscope.mjs",
+    "dist/THIRD-PARTY-NOTICES.txt",
+    "schema/",
+    "hooks/",
+    "skills/",
+    ".claude-plugin/plugin.json",
+    "CHANGELOG.md"
+  ],
   "engines": {
     "node": ">=22"
   },
@@ -16,7 +48,8 @@
     "format:check": "prettier --check .",
     "typecheck": "tsc --noEmit",
     "selfcheck": "node dist/offscope.mjs check --strict",
-    "gate": "npm run typecheck && npm run lint && npm run format:check && npm run build && npm run test && npm run selfcheck"
+    "gate": "npm run typecheck && npm run lint && npm run format:check && npm run build && npm run test && npm run selfcheck",
+    "prepack": "npm run build"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

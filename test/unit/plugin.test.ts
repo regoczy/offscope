@@ -77,9 +77,30 @@ describe('skills/fix/SKILL.md', () => {
 });
 
 describe('the plugin manifest and hooks', () => {
-  it('names the plugin', () => {
+  it('names the plugin and carries the version of the package', () => {
     const manifest = JSON.parse(read('.claude-plugin/plugin.json')) as Record<string, unknown>;
+    const pkg = JSON.parse(read('package.json')) as Record<string, unknown>;
     expect(manifest.name).toBe('offscope');
+    // Claude Code detects an update of an npm-sourced plugin only when this version changes.
+    expect(manifest.version).toBe(pkg.version);
+    expect(manifest.license).toBe(pkg.license);
+  });
+
+  it('is listed in the marketplace with the npm package as its source', () => {
+    const marketplace = JSON.parse(read('.claude-plugin/marketplace.json')) as {
+      name: string;
+      owner: { name: string };
+      plugins: { name: string; source: unknown; version?: string }[];
+    };
+    expect(marketplace.name).toBe('offscope');
+    expect(marketplace.owner.name).not.toBe('');
+    expect(marketplace.plugins).toHaveLength(1);
+    expect(marketplace.plugins[0]).toMatchObject({
+      name: 'offscope',
+      source: { source: 'npm', package: 'offscope' },
+    });
+    // No version: the marketplace installs the latest release; plugin.json names it.
+    expect(marketplace.plugins[0]?.version).toBeUndefined();
   });
 
   it('runs "offscope hook" in exec form for SessionStart and the editing tools', () => {
