@@ -5,47 +5,6 @@
 version: 1
 next_id: 13
 todos:
-  - id: TODO-1
-    title: The bundled CLI is about 1 MB, mostly zod
-    type: improvement
-    status: open
-    severity: low
-    area: build
-    files:
-      - scripts/build.mjs
-    finding: >-
-      dist/offscope.mjs is about 1 MB unminified; most of it is zod, of which check uses only a few
-      string, enum and array schemas. Install size and the start-up time of every hook call grow
-      with it.
-    trigger: >-
-      A measured need: hook start-up or install size noticed by a user, or R3. S7
-      left it unminified by the user's decision; a hook run takes about 0.1 s.
-    notes: >-
-      Measure first. Options: minify the bundle, or import from zod/mini; the JSON Schema
-      generation of S3 must keep working.
-    logged: 2026-12-13
-  - id: TODO-4
-    title: The R1 property test and a failed-replace CLI test are not part of the suite
-    type: improvement
-    status: open
-    severity: low
-    area: tests
-    files:
-      - test/unit/write-add.test.ts
-      - test/unit/write-resolve.test.ts
-    finding: >-
-      The R1 review checked the writer with a randomised property test (random
-      layouts, resolve then add, byte-level invariants) that was not kept, and
-      no CLI test covers a replace that fails (exit 2, log unchanged, no
-      temporary file). Regressions in unusual layouts or in the failure path
-      would only show up in hand testing.
-    trigger: >-
-      The next change to src/write or src/io/files.ts, or R2.
-    notes: >-
-      Port the property test with a fixed seed; a failed replace can be provoked
-      on Windows with a file held open without write sharing, on Linux with a
-      read-only directory (not as root).
-    logged: 2026-12-13
   - id: TODO-9
     title: related treats a path whose directories above the root differ in case as outside on macOS
     type: bug
@@ -62,49 +21,12 @@ todos:
       outside the directory of the log. R2-fix respells only the part below the
       root.
     trigger: >-
-      The S6 hook passes absolute paths from the session, or a report from a
-      macOS user.
+      A report from a macOS user, or the first CI run on macOS.
     notes: >-
       Compare the real path of the longest existing prefix of the query with the
-      root's real path; unverified on macOS (no machine, CI has never run).
-    logged: 2026-12-14
-  - id: TODO-10
-    title: The log skill is listed in every session, also in repositories without a log
-    type: improvement
-    status: open
-    severity: low
-    area: plugin
-    files:
-      - src/core/plugin.ts
-    finding: >-
-      With the plugin enabled for a user, the description of offscope:log is
-      part of the skill listing of every session, including sessions in
-      repositories that have no TODO.yaml (seen in the S6 acceptance run). The
-      hooks are silent there, but the description still costs context and may
-      lead the model to load the skill where it does not apply.
-    trigger: >-
-      R3 (hook noise is on its attack list), or a user report.
-    notes: >-
-      Check whether the current skill frontmatter offers a condition such as
-      "paths" that limits when a skill is offered; otherwise sharpen the
-      description so it names TODO.yaml first.
-    logged: 2026-12-14
-  - id: TODO-11
-    title: The internal-error message asks for a report but names no place to send it
-    type: improvement
-    status: open
-    severity: low
-    area: cli
-    files:
-      - src/cli.ts
-    finding: >-
-      An unexpected failure prints "This is a bug in offscope; please report it
-      with the command that caused it." Since S7 the package has an issue
-      tracker (package.json bugs.url), but the message does not name it, so a
-      user has to look it up.
-    trigger: >-
-      The next change to the CLI's error handling, or R3.
-    notes: >-
-      Name https://github.com/regoczy/offscope/issues in the message; keep it
-      one line plus the hint.
+      root's real path; unverified on macOS (no machine, CI has never run). The
+      hook is not affected: it finds the log from the edited file's own
+      directory, so the root is a prefix of the very path it compares (R3 F12).
+      Reachable only through the CLI, with an absolute argument or --file
+      spelled differently above the root than the working directory.
     logged: 2026-12-14

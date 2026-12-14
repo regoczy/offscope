@@ -4,7 +4,7 @@
  * that relate values (references, ids against next_id, dates, git history) are checked by
  * `offscope check` only.
  */
-import { z } from 'zod';
+import * as z from 'zod';
 import { FORMAT_VERSION, logFileSchema } from './model';
 
 /**

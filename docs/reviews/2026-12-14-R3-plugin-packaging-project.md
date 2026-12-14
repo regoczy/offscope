@@ -189,7 +189,7 @@ on the author's GitHub profile. Nothing is rewritten – neither the documents n
 R3-fix records this as one line in the spec's decisions table (the rule of `CLAUDE.md` and plan §1
 about names of private projects does not cover these two) and changes nothing else for F1.
 
-**Fix pass:**
+**Fix pass:** Recorded as decision 85 in the spec, as the user decided; nothing else changed.
 
 ### F2 – An edit of the log is not checked when the tool names the file in another letter case
 
@@ -213,7 +213,7 @@ entry on disk is exactly `TODO.yaml`, treat the edit as an edit of the log. A fi
 named `todo.yaml` stays silent, as discovery defines. Test with a generated case variant of the
 path on Windows; skip where the file system is case-sensitive.
 
-**Fix pass:**
+**Fix pass:** Fixed. `editedLogPath` (`src/commands/hook.ts`) treats another spelling as the log when the directory lists exactly `TODO.yaml` and not the given name; a file really named `todo.yaml` stays silent. Tests: `test/integration/hook.test.ts` (case variant, skipped on a case-sensitive file system; real `todo.yaml`).
 
 ### F3 – An edit that empties the log, or removes both marker keys, is not reported
 
@@ -239,7 +239,7 @@ log, check the edit as usual. A foreign `TODO.yaml` stays silent, which is what 
 protects. Cost: one git call for edits of a foreign `TODO.yaml`. (b) Accept and say so in the
 spec's `hook` section.
 
-**Fix pass:**
+**Fix pass:** Fixed with option (a), the user's choice: without a marker, the version at `HEAD` decides (the baseline read is reused for the check). Decision 86. Tests: both keys removed, the log emptied, a foreign file whose `HEAD` version is unmarked too.
 
 ### F4 – The report of an edited log has no upper bound: 300 errors put 69,000 characters into the session
 
@@ -261,7 +261,7 @@ entries); there Claude Code's cap applies, which replaces the text with a file p
 same way (the first entries, then a count) so that it stays under 10,000 characters. Spec: the
 `hook` section.
 
-**Fix pass:**
+**Fix pass:** Fixed. At most 20 error diagnostics, then `... and N more; "offscope check" lists them all.`, then the summary; the notice names at most 20 entries, then a count. 300 errors now give 2,609 characters (was 69,152). Decision 87; tests in `hook.test.ts`.
 
 ### F5 – Half of the bundle is zod's unused locale data; one import line removes it (TODO-1, measured)
 
@@ -300,7 +300,7 @@ if they name any. Then either resolve TODO-1, or – if the user wants `zod/mini
 limit pursued – rewrite its finding and trigger with the numbers above (its trigger "or R3" has
 come true and must not stay). Minification stays out (decision 84).
 
-**Fix pass:**
+**Fix pass:** Fixed: `import * as z from 'zod'` in both files; the bundle is 684 kB (gzip 155 kB, was 1,243 kB); the schema is unchanged (sync test) and all tests pass. TODO-1 resolved (the user's choice). Decision 89; spec "Package and release".
 
 ### F6 – The log skill is listed in every session, also without a log (TODO-10)
 
@@ -332,7 +332,7 @@ adjust the test that pins the frontmatter, resolve TODO-10. If the R3-fix sessio
 real session that `paths` removes the skill from the listing and still lets the model load it when
 a finding comes up, that is the better fix – verify before relying on it.
 
-**Fix pass:**
+**Fix pass:** Fixed by the description: it starts with "Only for a repository with an offscope TODO.yaml (the session-start message says so); not otherwise." `paths` was not used: the documentation does not say it hides a skill from the listing (decision 91). Skill regenerated; `plugin.test.ts` pins the opening. TODO-10 resolved.
 
 ### F7 – A notice given to a subagent counts as given to the session
 
@@ -354,7 +354,7 @@ is not, the record already separates them and this finding is void.
 told once. Test with two hook inputs of one session, with and without `agent_id`. Spec: the
 notice record.
 
-**Fix pass:**
+**Fix pass:** Fixed with the user's choice: `parseHookInput` reads `agent_id`; the record key is `<log>:<id>` for the main conversation and `<log>:<id>@<agent>` for a subagent. Decision 88. Tests: unit (parsing) and `hook.test.ts` (main, agent a, agent b each told once).
 
 ### F8 – With an old Node on the `PATH`, every hook run fails visibly
 
@@ -378,7 +378,7 @@ the rest of the file still parses there; if it does not, a small separate entry 
 the version and then imports the bundle does. Weigh that against its cost; documenting the limit
 in the spec's `hook` section is an acceptable outcome.
 
-**Fix pass:**
+**Fix pass:** Documented, not guarded. Established first: Node 20.12 loads the bundle and runs `--version`, `check`, `list` and both hook events correctly, so the predicted failure does not occur there; a guard inside the bundle cannot help a Node that fails to load it, and a separate entry file would change the plugin's paths. Spec `hook` ("Node") and decision 90. No regression test (no old Node in CI).
 
 ### F9 – The R1 property test and a failed-replace CLI test are not part of the suite (TODO-4)
 
@@ -402,7 +402,7 @@ the failed replace: on Windows hold the log open without write sharing, on Linux
 directory read-only (skip as root); assert exit 2, an unchanged log and no `.tmp` file. Then
 `resolve TODO-4`.
 
-**Fix pass:**
+**Fix pass:** Fixed. `test/unit/write-property.test.ts`: 40 fixed seeds, a mulberry32 generator, random logs (LF/CRLF, dash at column 0 or 2, nested lists indented or not, blank and comment lines between entries, plain and `>-` scalars, open/blocked/wontfix), 8 random `resolve`/`add` steps; after each: parses to `expected`, no `check` errors, header unchanged except `next_id`, every untouched entry byte-identical. `test/integration/replace-failure.test.ts`: `add` and `resolve` with a read-only log (Windows) or directory (POSIX, skipped as root) – exit 2, log unchanged, no temporary file. TODO-4 resolved.
 
 ### F10 – The internal-error message names no place to report to (TODO-11)
 
@@ -419,7 +419,7 @@ reached the message, so it was read, not observed.
 one line plus the hint. A unit test that calls `main` with a context whose `out` throws (or
 another injected failure) and asserts both lines and exit 2. Then `resolve TODO-11`.
 
-**Fix pass:**
+**Fix pass:** Fixed: the second line now ends "… with the command that caused it at https://github.com/regoczy/offscope/issues" (`ISSUES_URL` in `src/version.ts`). `test/unit/cli.test.ts`: `main` with a throwing `out` gives both lines and exit 2; the URL equals `bugs.url`. TODO-11 resolved.
 
 ### F11 – The README's quick start does not run in PowerShell
 
@@ -437,7 +437,7 @@ PowerShell works as written.
 entry to a file and run `npx offscope add --from entry.yaml` (which also avoids the non-ASCII
 problem of Windows PowerShell 5.1 pipes that the guide describes).
 
-**Fix pass:**
+**Fix pass:** Fixed: a PowerShell snippet after the quick start (`npx offscope add --from entry.yaml`). Run in Windows PowerShell 5.1 against the bundle: the entry was added.
 
 ### F12 – TODO-9's trigger names the hook, which cannot reach the bug
 
@@ -464,7 +464,7 @@ on macOS.
 from a macOS user, or the first CI run on macOS" – and add to its notes that the hook is not
 affected and why; run `check`. The entry stays open.
 
-**Fix pass:**
+**Fix pass:** Fixed as directed: TODO-9's trigger is now "A report from a macOS user, or the first CI run on macOS."; its notes say why the hook is not affected. `check` passes; the entry stays open.
 
 ### F13 – Dead code, stale comments and small disagreements between the documents
 
@@ -499,7 +499,7 @@ affected and why; run `check`. The entry stays open.
 **Fix direction:** fix 1, 2, 5; decide 3 and 4 against the current documentation and correct the
 spec; 6 and 8 may be rejected as cosmetic; 7 as described.
 
-**Fix pass:**
+**Fix pass:** 1, 2, 5 fixed (`REQUIRED_ROOT_KEYS` removed; the comment names `OFFSCOPE_UPDATE_GOLDEN=1 npm test`; `render … [--all]` in the README). 3: the manifest reference documents `icon` (a path inside the plugin, read by Anthropic's directory, ignored by Claude Code); `plugin.json` now has `"icon": "./.claude-plugin/icon.png"`, the spec says so, a test pins it. 4: the npm documentation says the package must exist before a trusted publisher can be configured (so "after the first publish" stands) and that a new configuration allows only `npm stage publish` until direct publishing is allowed; the spec and the comment in `release.yml` now say so. 6 and 8 rejected as cosmetic. 7: noted in the R3-fix handoff.
 
 ### F14 – Nothing stops 0.1.0 from shipping a changelog that says "unreleased"
 
@@ -517,7 +517,7 @@ that fails when the changelog has no section for the package version or that sec
 says "unreleased"; one unit test for the check's logic. Do not set the date in R3-fix – the
 release does.
 
-**Fix pass:**
+**Fix pass:** Fixed: `prepublishOnly` runs `scripts/check-changelog.mjs`, which refuses a missing section for the version or one that says "unreleased" (it fails today, as it should until the release sets the date). `test/unit/changelog.test.ts`. Decision 92.
 
 ## Notes for step P
 

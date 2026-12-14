@@ -1,5 +1,5 @@
 // `offscope hook`, driven like Claude Code drives it: the documented hook input as JSON on stdin.
-import { readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CLI, runCli } from '../helpers/cli';
@@ -198,6 +198,56 @@ describe('offscope hook: PostToolUse on the log file', () => {
     const s = setup({ 'TODO.yaml': 'tasks: [\n' });
     silent(await hook(s, edit(s.dir, 'TODO.yaml')));
   });
+
+  it('checks the log when the tool names it in another letter case', async () => {
+    const s = setup({ 'TODO.yaml': LOG.replace('status: open', 'status: done') });
+    const variant = edit(s.dir, 'todo.yaml');
+    if (!existsSync(variant.tool_input.file_path ?? '')) return; // a case-sensitive file system
+    const result = await hook(s, variant);
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain('[entry-invalid-field]');
+  });
+
+  it('stays silent for a file really named todo.yaml', async () => {
+    const s = setup({ 'todo.yaml': LOG.replace('status: open', 'status: done') });
+    silent(await hook(s, edit(s.dir, 'todo.yaml')));
+  });
+
+  it('reports an edit that removed both marker keys, or emptied the log, when HEAD had them', async () => {
+    const s = setup();
+    initRepo(s.dir);
+    commitAll(s.dir, 'log');
+    const unmarked = LOG.replace('version: 1\n', '').replace('next_id: 5\n', '');
+    for (const text of [unmarked, '']) {
+      writeFileSync(join(s.dir, 'TODO.yaml'), text);
+      const result = await hook(s, edit(s.dir, 'TODO.yaml', 'Write'), s.dir, gitEnv());
+      expect(result.code).toBe(2);
+      expect(result.stderr).toContain('after this edit');
+    }
+  });
+
+  it('stays silent for an unmarked TODO.yaml whose HEAD version was unmarked too', async () => {
+    const s = setup({ 'TODO.yaml': 'tasks:\n  - buy milk\n' });
+    initRepo(s.dir);
+    commitAll(s.dir, 'list');
+    writeFileSync(join(s.dir, 'TODO.yaml'), '');
+    silent(await hook(s, edit(s.dir, 'TODO.yaml', 'Write'), s.dir, gitEnv()));
+  });
+
+  it('names at most 20 errors, then how many more', async () => {
+    const entries = Array.from(
+      { length: 30 },
+      (_, i) =>
+        `  - id: TODO-${i + 1}\n    title: t\n    type: defect\n    status: open\n    severity: low\n    area: a\n    files: []\n    finding: f\n    trigger: t\n    logged: 2026-12-01\n`,
+    );
+    const s = setup({ 'TODO.yaml': `version: 1\nnext_id: 31\ntodos:\n${entries.join('')}` });
+    const result = await hook(s, edit(s.dir, 'TODO.yaml'));
+    expect(result.code).toBe(2);
+    const lines = result.stderr.trimEnd().split('\n');
+    expect(lines.filter((l) => l.includes(': error '))).toHaveLength(20);
+    expect(result.stderr).toContain('... and 10 more; "offscope check" lists them all.');
+    expect(lines.at(-1)).toContain('TODO.yaml has 30 errors after this edit.');
+  });
 });
 
 describe('offscope hook: PostToolUse on other files', () => {
@@ -262,6 +312,34 @@ describe('offscope hook: PostToolUse on other files', () => {
     silent(await hook(broken, edit(broken.dir, 'src/export/button.ts')));
     const foreign = setup({ 'TODO.yaml': 'todos:\n  - files: [src/export]\n' });
     silent(await hook(foreign, edit(foreign.dir, 'src/export/button.ts')));
+  });
+
+  it('tells the main conversation and each subagent once each', async () => {
+    const s = setup();
+    const agent = (id: string) => ({
+      ...edit(s.dir, 'src/export/button.ts'),
+      agent_id: id,
+      agent_type: 'general-purpose',
+    });
+    context(await hook(s, agent('agent-a')));
+    silent(await hook(s, agent('agent-a')));
+    context(await hook(s, edit(s.dir, 'src/export/button.ts')));
+    silent(await hook(s, edit(s.dir, 'src/export/button.ts')));
+    context(await hook(s, agent('agent-b')));
+  });
+
+  it('names at most 20 entries, then how many more', async () => {
+    const entries = Array.from(
+      { length: 25 },
+      (_, i) =>
+        `  - id: TODO-${i + 1}\n    title: Entry ${i + 1}\n    type: bug\n    status: open\n    severity: low\n    area: a\n    files:\n      - src/export\n    finding: f\n    trigger: t\n    logged: 2026-12-01\n`,
+    );
+    const s = setup({ 'TODO.yaml': `version: 1\nnext_id: 26\ntodos:\n${entries.join('')}` });
+    const notice = context(await hook(s, edit(s.dir, 'src/export/button.ts')));
+    expect(notice).toContain('is named by 25 open entries');
+    expect(notice).toContain('- TODO-20 (open)');
+    expect(notice).not.toContain('TODO-21');
+    expect(notice).toContain('- ... and 5 more; "offscope related <path>" lists them all.');
   });
 
   it('still names entries without a session id, every time', async () => {

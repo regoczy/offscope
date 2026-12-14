@@ -11,8 +11,10 @@ import { checkLog } from '../core/check';
 import type { CheckResult } from '../core/check';
 import { latestDate } from '../core/dates';
 import {
+  HOOK_LIST_LIMIT,
   cliCommand,
   looksLikeOffscopeLog,
+  noticeKey,
   parseHookInput,
   relatedNotice,
   sessionStartText,
@@ -21,7 +23,7 @@ import type { HookInput, NoticeEntry } from '../core/hook';
 import { matchFiles } from '../core/match';
 import { LOG_FILE_NAME } from '../core/model';
 import type { LogFile } from '../core/model';
-import { exactCaseExists, fileSystemSpelling, findLogFile } from '../io/discover';
+import { directoryNames, exactCaseExists, fileSystemSpelling, findLogFile } from '../io/discover';
 import { decodeUtf8, readLogFile } from '../io/files';
 import { readBaseVersion } from '../io/git';
 import { fileKey, preparePrivateDirectory, userDirectory } from '../io/userdir';
@@ -70,6 +72,21 @@ function readOffscopeLog(file: string): FoundLog | null {
   return { file, text: content.text };
 }
 
+/**
+ * The edited file as the log, when it is one: named `TODO.yaml`, or – on a case-insensitive file
+ * system – another spelling of a file the directory lists as exactly `TODO.yaml`. A file really
+ * named `todo.yaml` is not the log, as for discovery.
+ */
+function editedLogPath(path: string): string | null {
+  const name = basename(path);
+  if (name === LOG_FILE_NAME) return path;
+  if (name.toLowerCase() !== LOG_FILE_NAME.toLowerCase()) return null;
+  const names = directoryNames(dirname(path));
+  return names.includes(LOG_FILE_NAME) && !names.includes(name)
+    ? join(dirname(path), LOG_FILE_NAME)
+    : null;
+}
+
 function checkWithoutBaseline(ctx: CommandContext, log: FoundLog): CheckResult {
   return checkLog({
     text: log.text,
@@ -110,10 +127,8 @@ async function postToolUse(
   input: HookInput & { event: 'PostToolUse' },
 ): Promise<number> {
   const path = resolve(input.cwd, input.path);
-  if (basename(path) === LOG_FILE_NAME) {
-    const log = readOffscopeLog(path);
-    return log === null ? 0 : await checkEditedLog(ctx, input.cwd, log);
-  }
+  const logPath = editedLogPath(path);
+  if (logPath !== null) return await checkEditedLog(ctx, input.cwd, logPath);
 
   const log = nearestLog(dirname(path));
   if (log === null) return 0;
@@ -131,12 +146,13 @@ async function postToolUse(
   if (matching.length === 0) return 0;
 
   const records = recordDirectory();
-  const key = fileKey(log.file);
+  const logKey = fileKey(log.file);
+  const key = (id: string) => noticeKey(logKey, id, input.agentId);
   const told =
     records === null || input.sessionId === null
       ? new Set<string>()
       : readRecord(records, input.sessionId);
-  const fresh = matching.filter((e) => !told.has(`${key}:${e.id}`));
+  const fresh = matching.filter((e) => !told.has(key(e.id)));
   if (fresh.length === 0) return 0;
 
   const entries: NoticeEntry[] = fresh.map((e) => ({
@@ -152,26 +168,35 @@ async function postToolUse(
     })}\n`,
   );
   if (records !== null && input.sessionId !== null) {
-    for (const e of fresh) told.add(`${key}:${e.id}`);
+    for (const e of fresh) told.add(key(e.id));
     writeRecord(records, input.sessionId, told);
   }
   return 0;
 }
 
-/** `check` of an edited log, with the git baseline as `offscope check` runs it. */
-async function checkEditedLog(ctx: CommandContext, cwd: string, log: FoundLog): Promise<number> {
-  const base = await readBaseVersion(log.file, 'HEAD', false);
+/**
+ * `check` of an edited log, with the git baseline as `offscope check` runs it. The file is checked
+ * when it looks like an offscope log, or when its version at `HEAD` did: an edit that emptied the
+ * log or removed both marker keys is reported too. Another tool's `TODO.yaml` stays silent.
+ */
+async function checkEditedLog(ctx: CommandContext, cwd: string, file: string): Promise<number> {
+  const content = readLogFile(file);
+  const base = await readBaseVersion(file, 'HEAD', false);
+  const marked = content.encoding === null && looksLikeOffscopeLog(content.text);
+  if (!marked && !(base.kind === 'text' && looksLikeOffscopeLog(base.text))) return 0;
   const result = checkLog({
-    text: log.text,
-    encoding: null,
+    text: content.text,
+    encoding: content.encoding,
     latestDate: latestDate(ctx.now),
-    pathExists: exactCaseExists(dirname(log.file)),
+    pathExists: exactCaseExists(dirname(file)),
     base,
   });
   if (result.errors === 0) return 0;
-  const shown = displayPath(cwd, log.file);
-  for (const d of result.diagnostics) {
-    if (d.severity === 'error') ctx.err(formatDiagnostic(shown, d));
+  const shown = displayPath(cwd, file);
+  const errors = result.diagnostics.filter((d) => d.severity === 'error');
+  for (const d of errors.slice(0, HOOK_LIST_LIMIT)) ctx.err(formatDiagnostic(shown, d));
+  if (errors.length > HOOK_LIST_LIMIT) {
+    ctx.err(`... and ${errors.length - HOOK_LIST_LIMIT} more; "offscope check" lists them all.\n`);
   }
   ctx.err(
     `${shown} has ${plural(result.errors, 'error')} after this edit. Fix them now; "offscope check" lists them again. Entries are added with "offscope add" and deleted with "offscope resolve", not by hand.\n`,

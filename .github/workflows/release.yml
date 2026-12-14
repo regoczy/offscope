@@ -1,7 +1,8 @@
 # Publishes to npm when a version tag (v0.1.0) is pushed. Authentication is npm trusted publishing
 # (OIDC): no token is stored, and npm adds a provenance attestation by itself. The trusted
 # publisher (this repository, this workflow file) is configured on npmjs.com in the package's
-# settings, which exist only after the first, manual publish.
+# settings, which exist only after the first, manual publish. A new trusted publisher allows only
+# `npm stage publish` until direct publishing (`npm publish`) is allowed in its settings.
 name: Release
 
 on:

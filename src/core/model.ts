@@ -6,7 +6,7 @@
  * several values (references, ids against next_id, git history) live in validate.ts and
  * baseline.ts.
  */
-import { z } from 'zod';
+import * as z from 'zod';
 
 export const FORMAT_VERSION = 1;
 export const DEFAULT_ID_PREFIX = 'TODO';
@@ -154,7 +154,6 @@ export const entrySchema = z.discriminatedUnion('status', [
 export type Entry = z.infer<typeof entrySchema>;
 
 export const ROOT_KEYS = ['version', 'id_prefix', 'next_id', 'todos'] as const;
-export const REQUIRED_ROOT_KEYS = ['version', 'next_id', 'todos'] as const;
 
 export const logFileSchema = z.strictObject({
   version: z.literal(FORMAT_VERSION).describe('The format version of the file: 1.'),

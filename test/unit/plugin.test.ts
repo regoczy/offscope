@@ -60,6 +60,10 @@ describe('skills/log/SKILL.md', () => {
     expect(committed.endsWith(GUIDE_TEXT)).toBe(true);
     expect(committed).toContain(PLUGIN_CLI);
     expect(committed).toMatch(/^---\nname: log\ndescription: >-\n/);
+    // The condition comes first: the listing shows the description in every session (TODO-10).
+    expect(committed).toMatch(
+      /\ndescription: >-\n {2}Only for a repository with an offscope TODO\.yaml/,
+    );
   });
 });
 
@@ -84,6 +88,9 @@ describe('the plugin manifest and hooks', () => {
     // Claude Code detects an update of an npm-sourced plugin only when this version changes.
     expect(manifest.version).toBe(pkg.version);
     expect(manifest.license).toBe(pkg.license);
+    // Read by Anthropic's plugin directory (Claude Code ignores it); the package ships the file.
+    expect(manifest.icon).toBe('./.claude-plugin/icon.png');
+    expect((pkg.files as string[]).includes('.claude-plugin/icon.png')).toBe(true);
   });
 
   it('is listed in the marketplace with the npm package as its source', () => {
@@ -155,10 +162,13 @@ describe('parseHookInput', () => {
     expect(parseHookInput(JSON.stringify(edit))).toEqual({
       event: 'PostToolUse',
       sessionId: 's',
+      agentId: null,
       cwd: '/r',
       tool: 'Edit',
       path: '/r/a.ts',
     });
+    const subagent = { ...edit, agent_id: 'agent-1', agent_type: 'Explore' };
+    expect(parseHookInput(JSON.stringify(subagent))).toMatchObject({ agentId: 'agent-1' });
     const notebook = {
       ...edit,
       tool_name: 'NotebookEdit',

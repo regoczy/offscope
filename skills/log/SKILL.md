@@ -1,9 +1,10 @@
 ---
 name: log
 description: >-
-  The out-of-scope findings convention of a repository that keeps TODO.yaml with offscope. Use it
-  when you notice a bug or an improvement outside the current task, before adding, resolving or
-  editing an entry of TODO.yaml, and at the wrap-up of a task.
+  Only for a repository with an offscope TODO.yaml (the session-start message says so); not
+  otherwise. Its out-of-scope findings convention: use it when you notice a bug or an improvement
+  outside the current task, before adding, resolving or editing an entry of TODO.yaml, and at the
+  wrap-up of a task.
 ---
 
 <!-- Generated from "offscope guide" (src/core/guide.ts); do not edit by hand. -->

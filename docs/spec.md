@@ -304,7 +304,9 @@ unknown options, missing option values and unexpected arguments are usage errors
 | `2` | Usage error (including no input for `add`, an argument of `resolve` that is not an id, an invalid filter value, `related --diff` or `--staged` that cannot run, `history` or an explicit `--history` without git or outside a git work tree), an edit that left the log with errors, reported by `hook` (see [hook](#hook)), no or unreadable log file or input file, the lock not obtained in time, a failed write (the log file is then unchanged; also an output file of `render -o` or `view`), internal error. |
 
 Results go to stdout, diagnostics to stderr. Exit-2 failures print one line,
-`offscope: <message>`, to stderr – never a stack trace. When the reader of the output goes away
+`offscope: <message>`, to stderr – never a stack trace. An internal error (a bug) adds a second
+line that asks for a report and names the issue tracker,
+`https://github.com/regoczy/offscope/issues` (package.json `bugs.url`). When the reader of the output goes away
 (`offscope check --json | head -2`), the output stops quietly; the exit code is the command's.
 
 Text from the log is untrusted. Diagnostics and the messages of `add` and `resolve` quote it
@@ -913,8 +915,10 @@ internal failure end with exit 0 and no output. The only other exit code is 2, b
 
 A `TODO.yaml` counts as an offscope log for the hook only when it has a top-level `version:` or
 `next_id:` line (a text check, so that a log broken by an edit still counts); another tool's
-`TODO.yaml`, or a log from before offscope, leaves the hook silent. The log is found as the CLI
-finds it ([discovery](#log-file-discovery)), exact name only.
+`TODO.yaml`, or a log from before offscope, leaves the hook silent. An edited `TODO.yaml`
+without such a line still counts when its version at `HEAD` has one: an edit that emptied the
+log or removed both lines is reported. The log is found as the CLI finds it
+([discovery](#log-file-discovery)), exact name only.
 
 - **`SessionStart`** (every source): from `cwd`, the nearest log. Without one: nothing.
   Otherwise four lines on stdout, which Claude Code adds to the session's context: that the
@@ -926,9 +930,12 @@ finds it ([discovery](#log-file-discovery)), exact name only.
   which Bash and PowerShell both accept.
 - **`PostToolUse`** of `Edit`, `Write` and `NotebookEdit` (`tool_input.file_path`, or
   `notebook_path`; a relative path is taken against `cwd`):
-  - The edited file is named `TODO.yaml` and is an offscope log: it is checked as `offscope
-    check` checks it, with the git baseline at `HEAD`. Errors: the diagnostics (as `check`
-    prints them, the file named relative to `cwd`) and
+  - The edited file is named `TODO.yaml` (or, on a case-insensitive file system, another
+    spelling of a file its directory lists as exactly `TODO.yaml`; a file really named
+    `todo.yaml` is not the log) and is an offscope log: it is checked as `offscope check`
+    checks it, with the git baseline at `HEAD`. Errors: the first 20 error diagnostics (as
+    `check` prints them, the file named relative to `cwd`), then
+    `... and 280 more; "offscope check" lists them all.` when there are more, and
     `TODO.yaml has 1 error after this edit. Fix them now; …` on stderr, exit 2 - Claude Code shows
     them to Claude. Warnings and a valid log: nothing.
   - Any other file: the nearest log from the file's directory. When it passes `check` (without the
@@ -937,10 +944,13 @@ finds it ([discovery](#log-file-discovery)), exact name only.
     named as `additionalContext` (`{"hookSpecificOutput": {"hookEventName": "PostToolUse",
     "additionalContext": "…"}}` on stdout): the path, each entry's id, status and title (quoted
     and escaped like values in diagnostics), and that a fix runs `offscope resolve <id>` in the
-    same change. `wontfix` entries are not named.
+    same change. At most 20 entries are named, then `- ... and 5 more; "offscope related <path>"
+    lists them all.` `wontfix` entries are not named.
 - **Notice record:** which entries a session was told about is kept per session in
   `<os temp>/offscope-<user>/hook/<hash of the session id>.json` (the private per-user directory of
-  the [lock](#lock)), never in the repository; an entry is keyed by the log file and its id.
+  the [lock](#lock)), never in the repository; an entry is keyed by the log file and its id, and for
+an edit by a subagent (the hook input's `agent_id`) also by the agent: the main conversation and
+each subagent are told once each.
   `SessionStart` with the source `compact` or `clear` deletes the session's record (the context
   that held the notices is gone), and with `startup` removes records older than 7 days. Without a
   session id, or when the directory cannot be used, entries are named every time; two hooks of one
@@ -949,6 +959,10 @@ finds it ([discovery](#log-file-discovery)), exact name only.
   itself) - no file-editing tool reports them. `add` and `resolve` validate their own result.
 - **Speed:** a hook run takes about 0.1 s (Node start-up included); checking an edited log about
   0.3 s, most of it the git baseline.
+- **Node:** the hooks run the `node` that Claude Code finds on the `PATH`; `engines` is not
+  consulted for a plugin. The bundle targets Node 22; Node 20.12 was tried and loads and runs it.
+  A failure after the bundle has loaded ends in exit 0 like any internal failure; a Node too old
+  to load the bundle at all fails every hook run visibly. There is no version guard.
 
 ## Claude Code plugin
 
@@ -957,16 +971,20 @@ The package root is the plugin root:
 - `.claude-plugin/plugin.json` - the manifest (`name: offscope`, `version` - always the package's
   version, which is how Claude Code notices an update of an npm-sourced plugin - description,
   author, homepage, repository, licence, keywords).
-- `.claude-plugin/icon.png` - the icon a plugin directory shows (a 1024 px square PNG). Its source,
-  `.claude-plugin/icon.svg`, stays in the repository and out of the package.
+- `.claude-plugin/icon.png` - the plugin's icon (a 1024 px square PNG), named by the manifest's
+  `icon` field (`./.claude-plugin/icon.png`), which Anthropic's plugin directory reads and Claude
+  Code ignores. Its source, `.claude-plugin/icon.svg`, stays in the repository and out of the
+  package.
 - `hooks/hooks.json` - `SessionStart` (no matcher: every source) and `PostToolUse` with the
   matcher `Edit|Write|NotebookEdit`, both running `node` with the arguments
   `${CLAUDE_PLUGIN_ROOT}/dist/offscope.mjs` and `hook` in exec form (no shell, also on Windows),
   timeout 10 seconds.
 - `skills/log/SKILL.md` - `/offscope:log`, model-invoked: the [guide](#guide) text, preceded by
   the plugin's command (`node "${CLAUDE_PLUGIN_ROOT}/dist/offscope.mjs"`, which Claude Code
-  substitutes in skill bodies; the variable is not set for the Bash tool). Generated from the guide;
-  a test keeps it equal.
+  substitutes in skill bodies; the variable is not set for the Bash tool). Its description, which
+  the skill listing shows in every session, starts with the condition: "Only for a repository with
+  an offscope TODO.yaml (the session-start message says so); not otherwise." Generated from the
+  guide; a test keeps it equal.
 - `skills/fix/SKILL.md` - `/offscope:fix <id>`, invoked by the user: read the entry (`render
   --format md --id`), stop for `wontfix` and ask for `blocked`, check that the finding still
   holds, plan, implement and verify the fix, and `resolve` it in the same change.
@@ -992,7 +1010,9 @@ The npm package `offscope` is the CLI and the plugin at once:
   `.claude-plugin/icon.png`, `hooks/hooks.json`, `skills/log/SKILL.md`, `skills/fix/SKILL.md`,
   `README.md`, `LICENSE`, `CHANGELOG.md`, `package.json`. A smoke test compares the packed file
   list with this one.
-- No runtime dependencies: `yaml` and `zod` are bundled into `dist/offscope.mjs`. The build writes
+- No runtime dependencies: `yaml` and `zod` are bundled into `dist/offscope.mjs` (about 680 kB,
+  unminified; zod is imported as a namespace, `import * as z`, so that its unused locales are
+  left out). The build writes
   their licence texts to `dist/THIRD-PARTY-NOTICES.txt` (every package under `node_modules` that
   contributes code to the bundle; the build fails when one has no licence file).
 - `engines.node`: `>=22`. `prepack` builds `dist/`, so `npm pack` and `npm publish` never ship a
@@ -1000,7 +1020,12 @@ The npm package `offscope` is the CLI and the plugin at once:
 - Release: pushing a tag `v<version>` runs `.github/workflows/release.yml` – the tag must equal
   `v` + the package version, the gate runs, and `npm publish` authenticates through npm trusted
   publishing (OIDC, no stored token), which adds a provenance attestation. The trusted publisher is
-  configured on npmjs.com after the first publish, which is manual.
+  configured on npmjs.com after the first publish, which is manual (the package must exist). A new
+  configuration allows only `npm stage publish` until direct publishing with `npm publish` is
+  allowed in its settings, and expires unless it publishes within 2 days.
+- `prepublishOnly` (`scripts/check-changelog.mjs`) refuses to publish when `CHANGELOG.md` has no
+  section `## <version> – <date>` for the package version or that section still says
+  "unreleased"; it runs for a manual `npm publish` and in the release workflow.
 - Versions: `package.json` and `.claude-plugin/plugin.json` carry the same version (a test keeps
   them equal); `CHANGELOG.md` lists the changes per version.
 
@@ -1186,3 +1211,11 @@ the reason.
 | 82 | S7 | The smoke tests run in `npm test` (so in the gate): `npm pack` and an offline install of the tarball. | The package's contents are part of the contract; a separate script would be skipped. |
 | 83 | S7 | The release workflow upgrades npm to 11 before publishing. | Trusted publishing needs npm 11.5.1 or later; the npm bundled with Node may be older. |
 | 84 | S7 | The bundle stays unminified (TODO-1 stays open). Decided by the user. | A hook run already takes about 0.1 s; S7 adds no features. |
+| 85 | R3-fix | The two reference projects of the plan may be named in the repository, and the author's e-mail address stays in the commit history. Decided by the user (R3 F1). | Both projects are the author's own and may become public; the address is public on the author's GitHub profile. The rule against names of private projects does not cover them. |
+| 86 | R3-fix | An edited `TODO.yaml` without a marker line is checked when its version at `HEAD` has one. Decided by the user (R3 F3). | The most destructive edits (emptying the log, dropping both keys) must not pass silently; a foreign `TODO.yaml` stays silent (decision 68). |
+| 87 | R3-fix | The hook names at most 20 error diagnostics of an edited log, and at most 20 entries in a notice, then a count. | Adding `version: 1` to an older log can fail every entry at once; 300 errors were 69,000 characters in the session. |
+| 88 | R3-fix | The notice record is keyed per agent (`agent_id`) within a session. Decided by the user (R3 F7). | A notice given to a subagent must not silence the main conversation. |
+| 89 | R3-fix | zod is imported as a namespace (`import * as z from 'zod'`); TODO-1 is resolved. Decided by the user (R3 F5). | The bundle drops from 1,243 kB to 684 kB with identical output and start-up; minification stays out (decision 84). |
+| 90 | R3-fix | No guard for an old Node in the hooks; the limit is documented. | Node 20.12 loads and runs the bundle; a guard in the bundle cannot help a Node that fails to load it, and a separate entry file would change the plugin's paths. |
+| 91 | R3-fix | The log skill's description starts with its condition instead of using the skill field `paths`. | The documentation does not say that `paths` hides a skill from the listing, and it would activate only once the log is touched – too late for noticing a finding. |
+| 92 | R3-fix | `prepublishOnly` refuses a changelog whose section for the version is missing or says "unreleased". | The changelog ships in the tarball and stays on the npm page of that version. |

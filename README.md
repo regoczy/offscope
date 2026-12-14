@@ -34,6 +34,13 @@ npx offscope view                     # the HTML page in your browser (--no-open
 npx offscope resolve TODO-1           # in the change that fixes it: the entry is deleted
 ```
 
+Windows PowerShell has no `<<'EOF'` here-document: write the entry to a file and pass that instead
+(this also keeps non-ASCII text intact, which Windows PowerShell 5.1 pipes replace):
+
+```powershell
+npx offscope add --from entry.yaml    # entry.yaml holds the same YAML as above
+```
+
 `add` warns (`path-missing`) while a listed file does not exist – in a fresh project, the example
 path does not. There is no "done" status: resolving an entry deletes it, and git history is the
 record (`offscope history` reads it back once the log's changes are committed). Then [install the plugin](#claude-code-plugin), so that
@@ -228,7 +235,7 @@ Out-of-scope findings go into TODO.yaml with offscope; `npx offscope guide` prin
 | `offscope resolve <id>…` | Delete fixed entries and unblock the entries that waited on them. |
 | `offscope list [filters] [--all] [--json]` | The open work; `--all` adds the `wontfix` decisions. |
 | `offscope related [<path>…] [--diff[=<ref>]] [--staged] [--json]` | Entries whose files overlap the given or the changed paths. |
-| `offscope render --format md\|html [-o <file>] [filters] [--[no-]history]` | The log as Markdown (for a pull request) or as the HTML page. |
+| `offscope render --format md\|html [-o <file>] [filters] [--all] [--[no-]history]` | The log as Markdown (for a pull request) or as the HTML page. |
 | `offscope view [--no-open] [--no-history] [-o <file>]` | Write the HTML page to a private directory under the system's temp directory and open it. |
 | `offscope history [<id>] [--json]` | Resolved entries, read from git history. |
 | `offscope schema` | Print the JSON Schema of the format. |

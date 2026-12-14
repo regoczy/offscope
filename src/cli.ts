@@ -20,7 +20,7 @@ import { resolve } from './commands/resolve';
 import { schema } from './commands/schema';
 import { view } from './commands/view';
 import { FileError, RefusedError, UsageError } from './io/errors';
-import { VERSION } from './version';
+import { ISSUES_URL, VERSION } from './version';
 
 type Options = NonNullable<ParseArgsConfig['options']>;
 type Values = OptionValues;
@@ -433,7 +433,7 @@ export async function main(args: readonly string[], ctx: CommandContext): Promis
     }
     const message = error instanceof Error ? error.message : String(error);
     ctx.err(
-      `offscope: internal error: ${message}\nThis is a bug in offscope; please report it with the command that caused it.\n`,
+      `offscope: internal error: ${message}\nThis is a bug in offscope; please report it with the command that caused it at ${ISSUES_URL}\n`,
     );
     return 2;
   }
