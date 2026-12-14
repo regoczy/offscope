@@ -1,0 +1,224 @@
+// The guide text, the plugin's files, and the pure part of the hook.
+import { readFileSync, writeFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { GUIDE_TEXT, RUN_OFFSCOPE } from '../../src/core/guide';
+import {
+  EDIT_TOOLS,
+  cliCommand,
+  looksLikeOffscopeLog,
+  parseHookInput,
+  relatedNotice,
+  sessionStartText,
+} from '../../src/core/hook';
+import { PLUGIN_CLI, logSkill } from '../../src/core/plugin';
+
+const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+
+describe('the guide text', () => {
+  it('is ASCII', () => {
+    expect(GUIDE_TEXT).toMatch(/^[\x20-\x7e\n]*$/);
+  });
+
+  it('covers every point of the convention', () => {
+    const flat = GUIDE_TEXT.replace(/\s+/g, ' ');
+    for (const phrase of [
+      'do not fix it on the spot and do not drop it', // log, do not fix or drop
+      'tell the user what you logged',
+      'linter or the formatter', // what does not qualify
+      'in the same turn',
+      'is not logging it', // a plan or note is not logging
+      'offscope related <path>', // look for duplicates first
+      'There is no "done"',
+      'offscope resolve <id>',
+      "is the user's decision.** Never set it yourself",
+      'log it as `open` and say so in `notes`',
+      'has come true, tell the user',
+      'Wrap-up is a verification step',
+      'there were no out-of-scope findings',
+      'add --from <file>', // Windows PowerShell 5.1 (TODO-5)
+      RUN_OFFSCOPE,
+    ]) {
+      expect(flat).toContain(phrase);
+    }
+    for (const field of ['title', 'type', 'severity', 'area', 'files', 'finding', 'trigger']) {
+      expect(GUIDE_TEXT).toContain(`- \`${field}\` - `);
+    }
+  });
+
+  it('keeps lines within 100 columns', () => {
+    const long = GUIDE_TEXT.split('\n').filter((l) => l.length > 100 && !l.includes(RUN_OFFSCOPE));
+    expect(long).toEqual([]);
+  });
+});
+
+describe('skills/log/SKILL.md', () => {
+  it('is the guide text with the plugin preamble (OFFSCOPE_UPDATE_GOLDEN=1 rewrites it)', () => {
+    const url = new URL('../../skills/log/SKILL.md', import.meta.url);
+    if (process.env.OFFSCOPE_UPDATE_GOLDEN === '1') writeFileSync(url, logSkill());
+    const committed = readFileSync(url, 'utf8');
+    expect(committed).toBe(logSkill());
+    expect(committed.endsWith(GUIDE_TEXT)).toBe(true);
+    expect(committed).toContain(PLUGIN_CLI);
+    expect(committed).toMatch(/^---\nname: log\ndescription: >-\n/);
+  });
+});
+
+describe('skills/fix/SKILL.md', () => {
+  const skill = read('skills/fix/SKILL.md');
+
+  it('is invoked by the user with an id and resolves the entry', () => {
+    expect(skill).toMatch(/^---\nname: fix\n/);
+    expect(skill).toContain('disable-model-invocation: true');
+    expect(skill).toContain('argument-hint: <id>');
+    expect(skill).toContain(PLUGIN_CLI);
+    expect(skill).toContain('offscope resolve $ARGUMENTS');
+    expect(skill).toMatch(/^[\x20-\x7e\n]*$/);
+  });
+});
+
+describe('the plugin manifest and hooks', () => {
+  it('names the plugin', () => {
+    const manifest = JSON.parse(read('.claude-plugin/plugin.json')) as Record<string, unknown>;
+    expect(manifest.name).toBe('offscope');
+  });
+
+  it('runs "offscope hook" in exec form for SessionStart and the editing tools', () => {
+    interface Hook {
+      type: string;
+      command: string;
+      args: string[];
+      timeout: number;
+    }
+    const config = JSON.parse(read('hooks/hooks.json')) as {
+      hooks: Record<string, { matcher?: string; hooks: Hook[] }[]>;
+    };
+    expect(Object.keys(config.hooks)).toEqual(['SessionStart', 'PostToolUse']);
+    const start = config.hooks.SessionStart?.[0];
+    const post = config.hooks.PostToolUse?.[0];
+    expect(start?.matcher).toBeUndefined();
+    expect(post?.matcher).toBe(EDIT_TOOLS.join('|'));
+    for (const group of [start, post]) {
+      expect(group?.hooks).toEqual([
+        {
+          type: 'command',
+          command: 'node',
+          args: ['${CLAUDE_PLUGIN_ROOT}/dist/offscope.mjs', 'hook'],
+          timeout: 10,
+        },
+      ]);
+    }
+  });
+});
+
+describe('parseHookInput', () => {
+  const start = { session_id: 's', cwd: '/r', hook_event_name: 'SessionStart', source: 'startup' };
+  const edit = {
+    session_id: 's',
+    transcript_path: '/t.jsonl',
+    cwd: '/r',
+    permission_mode: 'default',
+    hook_event_name: 'PostToolUse',
+    tool_name: 'Edit',
+    tool_input: { file_path: '/r/a.ts', old_string: 'a', new_string: 'b' },
+    tool_response: { filePath: '/r/a.ts' },
+    tool_use_id: 'toolu_1',
+  };
+
+  it('reads SessionStart and PostToolUse of the editing tools', () => {
+    expect(parseHookInput(JSON.stringify(start))).toEqual({
+      event: 'SessionStart',
+      sessionId: 's',
+      cwd: '/r',
+      source: 'startup',
+    });
+    expect(parseHookInput(JSON.stringify(edit))).toEqual({
+      event: 'PostToolUse',
+      sessionId: 's',
+      cwd: '/r',
+      tool: 'Edit',
+      path: '/r/a.ts',
+    });
+    const notebook = {
+      ...edit,
+      tool_name: 'NotebookEdit',
+      tool_input: { notebook_path: '/r/n.ipynb' },
+    };
+    expect(parseHookInput(JSON.stringify(notebook))).toMatchObject({ path: '/r/n.ipynb' });
+  });
+
+  it('ignores what it does not act on', () => {
+    const inputs: unknown[] = [
+      '',
+      'not json',
+      [],
+      null,
+      42,
+      { ...start, cwd: undefined },
+      { ...start, cwd: '' },
+      { ...start, hook_event_name: 'Stop' },
+      { ...edit, tool_name: 'Bash' },
+      { ...edit, tool_name: 'MultiEdit' },
+      { ...edit, tool_input: 'x' },
+      { ...edit, tool_input: {} },
+      { ...edit, tool_input: { file_path: 7 } },
+    ];
+    for (const input of inputs) {
+      const text = typeof input === 'string' ? input : JSON.stringify(input);
+      expect(parseHookInput(text)).toBeNull();
+    }
+  });
+
+  it('accepts a missing session id and source', () => {
+    const rest: Partial<typeof start> = { ...start };
+    delete rest.session_id;
+    delete rest.source;
+    expect(parseHookInput(JSON.stringify(rest))).toMatchObject({ sessionId: null, source: null });
+  });
+});
+
+describe('looksLikeOffscopeLog', () => {
+  it('needs a top-level version or next_id key', () => {
+    expect(looksLikeOffscopeLog('version: 1\nnext_id: 1\ntodos: []\n')).toBe(true);
+    expect(looksLikeOffscopeLog('# c\r\nnext_id : 3\r\n')).toBe(true);
+    expect(looksLikeOffscopeLog('todos:\n  - id: TODO-1\n')).toBe(false);
+    expect(looksLikeOffscopeLog('tasks:\n  version: 1\n')).toBe(false);
+    expect(looksLikeOffscopeLog('')).toBe(false);
+  });
+});
+
+describe('cliCommand', () => {
+  it('quotes the script for Bash and PowerShell, with forward slashes', () => {
+    expect(cliCommand('C:\\Program Files\\x\\dist\\offscope.mjs')).toBe(
+      "node 'C:/Program Files/x/dist/offscope.mjs'",
+    );
+    expect(cliCommand("/home/a/it's/offscope.mjs")).toBe('node "/home/a/it\'s/offscope.mjs"');
+  });
+});
+
+describe('hook texts', () => {
+  it('session start: four lines at most, with the counts or the errors', () => {
+    const ok = sessionStartText({
+      file: 'TODO.yaml',
+      command: "node 'x'",
+      errors: 0,
+      counts: '2 open, 1 wontfix',
+    });
+    expect(ok.split('\n')).toHaveLength(4);
+    expect(ok).toContain('TODO.yaml: 2 open, 1 wontfix.');
+    expect(ok).toContain("Run offscope as: node 'x' <command>");
+    const broken = sessionStartText({ file: 'TODO.yaml', command: 'c', errors: 2, counts: null });
+    expect(broken).toContain('TODO.yaml has 2 errors now');
+  });
+
+  it('notice: escapes untrusted titles and paths', () => {
+    const rlo = String.fromCodePoint(0x202e);
+    const text = relatedNotice(`src/${rlo}a.ts`, 'TODO.yaml', [
+      { id: 'TODO-1', title: `bad "title"${rlo}\nnext`, status: 'open' },
+      { id: 'TODO-2', title: 't', status: 'blocked', blocked_by: ['TODO-1'] },
+    ]);
+    expect(text).toMatch(/^[\x20-\x7e\n]*$/);
+    expect(text).toContain('"src/\\u202ea.ts" is named by 2 open entries of TODO.yaml:');
+    expect(text).toContain('- TODO-1 (open): "bad \\"title\\"\\u202e\\nnext"');
+    expect(text).toContain('- TODO-2 (blocked by TODO-1): "t"');
+  });
+});

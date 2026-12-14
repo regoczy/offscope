@@ -2,7 +2,7 @@
 # Add: `offscope add` · Fixed: `offscope resolve <id>` · After hand edits: `offscope check`
 # There is no "done" status: resolving an entry deletes it (git history is the record).
 version: 1
-next_id: 10
+next_id: 11
 todos:
   - id: TODO-1
     title: The bundled CLI is about 1 MB, mostly zod
@@ -43,43 +43,6 @@ todos:
       on Windows with a file held open without write sharing, on Linux with a
       read-only directory (not as root).
     logged: 2026-12-13
-  - id: TODO-5
-    title: Windows PowerShell 5.1 pipes replace non-ASCII characters before add reads them
-    type: improvement
-    status: open
-    severity: low
-    area: plugin
-    files: []
-    finding: >-
-      In Windows PowerShell 5.1, $OutputEncoding defaults to ASCII, so text
-      piped into offscope add arrives with every non-ASCII character replaced by
-      "?". offscope cannot detect this; the entry is stored with the damaged
-      text.
-    trigger: >-
-      S6, when the guide text and the plugin skill are written.
-    notes: >-
-      Recommend "offscope add --from <file>" for Windows PowerShell in the guide.
-    logged: 2026-12-13
-  - id: TODO-7
-    title: The HTML copy prompt names the CLI command before the guide defines it
-    type: improvement
-    status: open
-    severity: low
-    area: view
-    files:
-      - src/view/logic.ts
-    finding: >-
-      promptFor() tells the session to run "offscope resolve <id>", or "npx
-      offscope resolve <id>" when offscope is a dev dependency. S6 defines the
-      canonical way a session runs the CLI (the guide's command reference, the
-      SessionStart hook's exact command); the prompt text was written before
-      that and may disagree with it.
-    trigger: >-
-      S6, when the guide text and the hook's command line are written.
-    notes: >-
-      Take the command wording from the guide text (one source), and keep the
-      prompt working without the plugin.
-    logged: 2026-12-14
   - id: TODO-9
     title: related treats a path whose directories above the root differ in case as outside on macOS
     type: bug
@@ -101,4 +64,25 @@ todos:
     notes: >-
       Compare the real path of the longest existing prefix of the query with the
       root's real path; unverified on macOS (no machine, CI has never run).
+    logged: 2026-12-14
+  - id: TODO-10
+    title: The log skill is listed in every session, also in repositories without a log
+    type: improvement
+    status: open
+    severity: low
+    area: plugin
+    files:
+      - src/core/plugin.ts
+    finding: >-
+      With the plugin enabled for a user, the description of offscope:log is
+      part of the skill listing of every session, including sessions in
+      repositories that have no TODO.yaml (seen in the S6 acceptance run). The
+      hooks are silent there, but the description still costs context and may
+      lead the model to load the skill where it does not apply.
+    trigger: >-
+      R3 (hook noise is on its attack list), or a user report.
+    notes: >-
+      Check whether the current skill frontmatter offers a condition such as
+      "paths" that limits when a skill is offered; otherwise sharpen the
+      description so it names TODO.yaml first.
     logged: 2026-12-14

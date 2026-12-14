@@ -7,8 +7,8 @@ the behaviour it adds or changes.
 
 - **Implemented:** `init`, `check` (S1) · `add`, `resolve` (S2) · fixes of the R1 review (R1-fix) ·
   `list`, `related`, `schema`, `render --format md` (S3) · `render --format html`, `view` (S4) ·
-  `history` and the Resolved tab (S5) · fixes of the R2 review (R2-fix).
-- **Planned:** `guide`, `hook` (S6).
+  `history` and the Resolved tab (S5) · fixes of the R2 review (R2-fix) · `guide`, `hook` and
+  the Claude Code plugin (S6).
 
 ## Terminology
 
@@ -284,7 +284,8 @@ names such a file too when it refuses to create `TODO.yaml` over it.
 | `view [--no-open] [--no-history] [-o <file>]` | S4, S5 | Write the HTML page of the whole log outside the repository and open it. See [view](#view). |
 | `history [<id>] [--json]` | S5 | The resolved entries, read from the git history of the log. See [history](#history). |
 | `schema` | S3 | Print the JSON Schema of v1. See [JSON Schema](#json-schema). |
-| `guide`, `hook` | S6 | Planned. |
+| `guide` | S6 | Print the logging convention, written for a coding agent. See [guide](#guide). |
+| `hook` | S6 | The entry point of the Claude Code plugin's hooks; reads the hook input on stdin. See [hook](#hook). |
 
 Global options: `--file <path>`, `-h`/`--help` (also per command: `offscope check --help`),
 `--version`. Options may precede the command (`offscope --file x.yaml check`). Unknown commands,
@@ -296,7 +297,7 @@ unknown options, missing option values and unexpected arguments are usage errors
 |---|---|
 | `0` | Success; warnings allowed (unless `check --strict`). |
 | `1` | Validation errors (or warnings with `--strict`), or a refused operation: `init` on an existing file; `add` or `resolve` on a log with errors, with invalid input, with an id that is not in the log, or on a layout they cannot edit safely; `list`, `related`, `render` or `view` on a log with errors; `history` on a log it cannot read at all. Nothing is changed. |
-| `2` | Usage error (including no input for `add`, an argument of `resolve` that is not an id, an invalid filter value, `related --diff` or `--staged` that cannot run, `history` or an explicit `--history` without git or outside a git work tree), no or unreadable log file or input file, the lock not obtained in time, a failed write (the log file is then unchanged; also an output file of `render -o` or `view`), internal error. |
+| `2` | Usage error (including no input for `add`, an argument of `resolve` that is not an id, an invalid filter value, `related --diff` or `--staged` that cannot run, `history` or an explicit `--history` without git or outside a git work tree), an edit that left the log with errors, reported by `hook` (see [hook](#hook)), no or unreadable log file or input file, the lock not obtained in time, a failed write (the log file is then unchanged; also an output file of `render -o` or `view`), internal error. |
 
 Results go to stdout, diagnostics to stderr. Exit-2 failures print one line,
 `offscope: <message>`, to stderr – never a stack trace. When the reader of the output goes away
@@ -700,7 +701,8 @@ and filtering the log and handing an entry to a coding session.
 - **Copy prompt:** open and blocked entries have a button that copies a ready-to-paste instruction
   for a coding session: the entry's text, introduced as a description rather than instructions,
   then "first check that the finding still holds … in the same change, delete the entry with
-  `offscope resolve <id>` (`npx offscope resolve <id>` when offscope is a dev dependency)". A
+  `offscope resolve <id>` - run offscope as …", the last part taken from the [guide](#guide)
+  (`npx offscope`, a global `offscope`, or the plugin's command). A
   blocked entry's prompt names its blockers. `wontfix` entries have no button: they are
   decisions, not work. The copy uses the Clipboard API, then `execCommand('copy')`; when both are
   refused, the prompt appears in a selected text box to copy by hand.
@@ -879,6 +881,87 @@ shared with the versions that have the same entry text; memory grows with the nu
 and entries, not with the file's size. 500 commits of a 170-entry log take about 0.7 s; 3,000
 commits of a 79 KB log about 4 s and 0.3 GB (was 1.1 GB before R2-fix).
 
+### `guide`
+
+`offscope guide` prints the canonical convention for logging out-of-scope findings, written for a
+coding agent, as Markdown on stdout (ASCII, no log file needed). It covers: log a finding outside
+the current task instead of fixing or dropping it, and tell the user; what qualifies; log it in the
+same turn, also while planning or exploring; look for an existing entry first (`related`,
+`list --all`); there is no "done" - the fixing change runs `resolve`; `wontfix` is the user's
+decision and an agent logs `open` with a note instead; wrap-up states the ids logged or that
+there were none; how to fill each field, with an example; and a command quick reference, including
+`add --from <file>` for Windows PowerShell 5.1, whose pipes replace non-ASCII characters. It
+names the ways to run offscope: `npx offscope` (dev dependency), `offscope` (global install),
+or the command the plugin names at session start. A project without the plugin points its agent
+instructions at `offscope guide`.
+
+### `hook`
+
+`offscope hook` is run by the [plugin](#claude-code-plugin)'s hooks with the hook input of Claude
+Code as JSON on stdin. It never breaks a session: input it does not act on (not UTF-8 or JSON,
+another event or tool, no absolute `cwd`, no file path), a repository without a log, and any
+internal failure end with exit 0 and no output. The only other exit code is 2, below.
+
+A `TODO.yaml` counts as an offscope log for the hook only when it has a top-level `version:` or
+`next_id:` line (a text check, so that a log broken by an edit still counts); another tool's
+`TODO.yaml`, or a log from before offscope, leaves the hook silent. The log is found as the CLI
+finds it ([discovery](#log-file-discovery)), exact name only.
+
+- **`SessionStart`** (every source): from `cwd`, the nearest log. Without one: nothing.
+  Otherwise four lines on stdout, which Claude Code adds to the session's context: that the
+  repository logs findings with offscope and the counts (`TODO.yaml: 2 open (1 blocked), 1
+  wontfix.`, or `TODO.yaml has 1 error now; run "offscope check" …`); the rule in one sentence;
+  where the full convention is (the `offscope:log` skill, `offscope guide`); and the command that
+  runs the CLI: `Run offscope as: node '<path>/dist/offscope.mjs' <command>` - the hook's own
+  script, with forward slashes, single-quoted (double-quoted if the path contains a single quote),
+  which Bash and PowerShell both accept.
+- **`PostToolUse`** of `Edit`, `Write` and `NotebookEdit` (`tool_input.file_path`, or
+  `notebook_path`; a relative path is taken against `cwd`):
+  - The edited file is named `TODO.yaml` and is an offscope log: it is checked as `offscope
+    check` checks it, with the git baseline at `HEAD`. Errors: the diagnostics (as `check`
+    prints them, the file named relative to `cwd`) and
+    `TODO.yaml has 1 error after this edit. Fix them now; …` on stderr, exit 2 - Claude Code shows
+    them to Claude. Warnings and a valid log: nothing.
+  - Any other file: the nearest log from the file's directory. When it passes `check` (without the
+    baseline; a log with errors is silent here), the `open` and `blocked` entries whose `files`
+    overlap the file (as in [related](#related)) and that this session was not told about yet are
+    named as `additionalContext` (`{"hookSpecificOutput": {"hookEventName": "PostToolUse",
+    "additionalContext": "…"}}` on stdout): the path, each entry's id, status and title (quoted
+    and escaped like values in diagnostics), and that a fix runs `offscope resolve <id>` in the
+    same change. `wontfix` entries are not named.
+- **Notice record:** which entries a session was told about is kept per session in
+  `<os temp>/offscope-<user>/hook/<hash of the session id>.json` (the private per-user directory of
+  the [lock](#lock)), never in the repository; an entry is keyed by the log file and its id.
+  `SessionStart` with the source `compact` or `clear` deletes the session's record (the context
+  that held the notices is gone), and with `startup` removes records older than 7 days. Without a
+  session id, or when the directory cannot be used, entries are named every time; two hooks of one
+  session racing may name an entry twice.
+- **Not seen:** changes made through the Bash or PowerShell tool (`sed`, a script, `offscope`
+  itself) - no file-editing tool reports them. `add` and `resolve` validate their own result.
+- **Speed:** a hook run takes about 0.1 s (Node start-up included); checking an edited log about
+  0.3 s, most of it the git baseline.
+
+## Claude Code plugin
+
+The package root is the plugin root:
+
+- `.claude-plugin/plugin.json` - the manifest (`name: offscope`, description, licence, keywords;
+  version and marketplace entry follow with the release).
+- `hooks/hooks.json` - `SessionStart` (no matcher: every source) and `PostToolUse` with the
+  matcher `Edit|Write|NotebookEdit`, both running `node` with the arguments
+  `${CLAUDE_PLUGIN_ROOT}/dist/offscope.mjs` and `hook` in exec form (no shell, also on Windows),
+  timeout 10 seconds.
+- `skills/log/SKILL.md` - `/offscope:log`, model-invoked: the [guide](#guide) text, preceded by
+  the plugin's command (`node "${CLAUDE_PLUGIN_ROOT}/dist/offscope.mjs"`, which Claude Code
+  substitutes in skill bodies; the variable is not set for the Bash tool). Generated from the guide;
+  a test keeps it equal.
+- `skills/fix/SKILL.md` - `/offscope:fix <id>`, invoked by the user: read the entry (`render
+  --format md --id`), stop for `wontfix` and ask for `blocked`, check that the finding still
+  holds, plan, implement and verify the fix, and `resolve` it in the same change.
+
+The plugin always runs the CLI of its own package; `dist/` is built, not committed. During
+development: `npm run build`, then `claude --plugin-dir <this repository>`.
+
 ## Writing the log
 
 `add` and `resolve` change the log file through one sequence:
@@ -1043,3 +1126,13 @@ the reason.
 | 64 | R2-fix | The page's address repeats `area` (`area=a&area=b`) instead of joining it with commas. | An area is a free label and may contain a comma. |
 | 65 | R2-fix | Table columns count user-perceived characters; East Asian wide characters are not counted as two columns. | Cosmetic; a width table would be a large addition to a zero-dependency bundle. |
 | 66 | R2-fix | The `/` shortcut of the page stays and cannot be switched off. | It is ignored in text fields, selects and editable elements, which covers the risk WCAG 2.1.4 addresses. |
+| 67 | S6 | The `PostToolUse` hook matches `Edit`, `Write` and `NotebookEdit`; the plan's `MultiEdit` is left out. | The current Claude Code documentation names no `MultiEdit` tool. |
+| 68 | S6 | The hooks treat a `TODO.yaml` as an offscope log only when it has a top-level `version:` or `next_id:` line. Decided by the user. | `TODO.yaml` is a common name; the plugin must stay silent next to another tool's file or a log from before offscope. |
+| 69 | S6 | The `SessionStart` text names the plugin's own CLI by its absolute path (`node '<path>'`), not `npx offscope`. Decided by the user. | D10; it works in repositories without Node tooling, and `${CLAUDE_PLUGIN_ROOT}` is not set for the Bash tool. |
+| 70 | S6 | The related-file notice names `open` and `blocked` entries only. Decided by the user. | Plan §9 says "open entries"; `add` already notes a new entry that shares paths with a `wontfix` decision. |
+| 71 | S6 | `SessionStart` with the source `compact` or `clear` resets the session's notice record. Decided by the user. | The context that held the earlier notices is gone. |
+| 72 | S6 | The related-file notice goes to Claude as `additionalContext` JSON; the session-start text is plain stdout. | For `PostToolUse` plain stdout is not added to the context; for `SessionStart` it is. |
+| 73 | S6 | The notice record lives in `<os temp>/offscope-<user>/hook/`, not in `${CLAUDE_PLUGIN_DATA}`; records older than 7 days are removed at session start. | One private per-user directory for everything offscope keeps outside repositories (decisions 27, 43); it also works when the hook runs without the plugin. |
+| 74 | S6 | A hook check of an edited log includes the git baseline; warnings are not reported; the related-file notice is silent while the log has errors. | A hand edit that reuses an id is what the baseline catches; a missing path is not a reason to interrupt; a log with errors cannot be trusted to name entries. |
+| 75 | S6 | `skills/log/SKILL.md` is kept equal to the guide by a golden-style test (`OFFSCOPE_UPDATE_GOLDEN=1`), not by a build script; `plugin.json` has no version yet. | The skill must be committed (no build step runs on plugin install); the version belongs to the release (S7). |
+| 76 | S6 | The HTML page's copy prompt takes its "run offscope as" wording from the guide. | One source for how a session runs the CLI (TODO-7). |

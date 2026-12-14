@@ -27,4 +27,5 @@ process.exitCode = await main(process.argv.slice(2), {
   out: write(process.stdout),
   err: write(process.stderr),
   readStdin,
+  script: process.argv[1],
 });

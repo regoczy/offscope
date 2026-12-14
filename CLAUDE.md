@@ -2,7 +2,7 @@
 
 A stack-agnostic tool for the out-of-scope findings log (`TODO.yaml`) that AI coding sessions keep
 while working on something else: a format spec, a CLI (TypeScript, bundled into one zero-dependency
-file) and – later – a Claude Code plugin. Published as the npm package `offscope`.
+file) and a Claude Code plugin (the package root is the plugin root). Published as the npm package `offscope`.
 
 ## How this repository is built
 

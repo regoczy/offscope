@@ -9,7 +9,9 @@ import { check } from './commands/check';
 import type { CommandContext } from './commands/context';
 import { FILTER_HELP, FILTER_OPTIONS, readFilter } from './commands/filters';
 import type { OptionValues } from './commands/filters';
+import { guide } from './commands/guide';
 import { history } from './commands/history';
+import { hook } from './commands/hook';
 import { init } from './commands/init';
 import { list } from './commands/list';
 import { related } from './commands/related';
@@ -250,6 +252,29 @@ Options:
         json: values.json === true,
       });
     },
+  },
+  guide: {
+    summary: 'Print the logging convention, written for a coding agent',
+    usage: 'offscope guide',
+    details: `When to log an out-of-scope finding, how to fill each field, and the commands. The
+offscope plugin for Claude Code ships the same text as its "log" skill; without the plugin, point
+the agent instructions of a project (CLAUDE.md, AGENTS.md) at "offscope guide".`,
+    options: {},
+    run: (ctx, _values, positionals) => {
+      noPositionals('guide', positionals);
+      return guide(ctx);
+    },
+  },
+  hook: {
+    summary: 'The Claude Code hook entry point (reads the hook input on stdin)',
+    usage: 'offscope hook',
+    details: `Run by the offscope plugin's hooks, not by hand. SessionStart: tells the session that the
+repository logs findings with offscope. PostToolUse of Edit, Write and NotebookEdit: checks an
+edited TODO.yaml (errors: exit 2, reported to Claude), and names the open entries whose files
+overlap another edited file, once per session. Silent in a repository without a log; any other
+failure exits 0.`,
+    options: {},
+    run: (ctx) => hook(ctx),
   },
   schema: {
     summary: 'Print the JSON Schema of the log format',

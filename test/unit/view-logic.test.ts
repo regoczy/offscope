@@ -252,7 +252,7 @@ describe('promptFor', () => {
         'Notes:',
         'Disable it.',
         '',
-        'First check that the finding still holds; if it does not, tell me instead of changing code. Otherwise plan the fix, implement it and verify it. In the same change, delete the entry with "offscope resolve TODO-7" ("npx offscope resolve TODO-7" when offscope is a dev dependency); it also unblocks the entries that waited on it. Do not edit TODO.yaml by hand for this.',
+        'First check that the finding still holds; if it does not, tell me instead of changing code. Otherwise plan the fix, implement it and verify it. In the same change, delete the entry with "offscope resolve TODO-7" - run offscope as `npx offscope` when offscope is a dev dependency of the project, plain `offscope` when it is installed globally, or the command that the offscope plugin names at session start; it also unblocks the entries that waited on it. Do not edit TODO.yaml by hand for this.',
       ].join('\n'),
     );
   });

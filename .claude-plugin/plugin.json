@@ -1,0 +1,6 @@
+{
+  "name": "offscope",
+  "description": "Out-of-scope findings log for AI coding sessions: the logging convention as a skill, validation of TODO.yaml after every edit, and the open entries of a file when it is touched.",
+  "license": "MIT",
+  "keywords": ["todo", "findings", "out-of-scope", "tech-debt", "yaml"]
+}

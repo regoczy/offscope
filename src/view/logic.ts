@@ -8,6 +8,7 @@
 import { selectEntries, selectResolved } from '../core/filter';
 import type { EntryFilter } from '../core/filter';
 import type { EntryType, Severity, Status } from '../core/model';
+import { RUN_OFFSCOPE } from '../core/guide';
 import type { ResolvedEntry } from '../core/resolved';
 import type { ViewEntry, ViewModel } from '../render/model';
 
@@ -360,6 +361,6 @@ export function promptFor(entry: ViewEntry, file: string): string {
     ...section('Blocked because', entry.blocked_reason),
     ...blocked,
     '',
-    `First check that the finding still holds; if it does not, tell me instead of changing code. Otherwise plan the fix, implement it and verify it. In the same change, delete the entry with "offscope resolve ${entry.id}" ("npx offscope resolve ${entry.id}" when offscope is a dev dependency); it also unblocks the entries that waited on it. Do not edit ${name} by hand for this.`,
+    `First check that the finding still holds; if it does not, tell me instead of changing code. Otherwise plan the fix, implement it and verify it. In the same change, delete the entry with "offscope resolve ${entry.id}" - run offscope as ${RUN_OFFSCOPE}; it also unblocks the entries that waited on it. Do not edit ${name} by hand for this.`,
   ].join('\n');
 }
