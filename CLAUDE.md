@@ -13,6 +13,10 @@ starting state, write the per-slice plan, implement, update the spec, write the 
 the progress table, commit. Never implement more than the requested step, and nothing listed under
 the step's "Not yet" or in the plan's §10.
 
+Later changes have their own plan in `docs/plans/` (for example
+[plugin-first onboarding](docs/plans/2026-12-14-plugin-first-onboarding.md), steps PF1, PF2);
+"Implement PF1" follows that plan's "How to use this document" section the same way.
+
 `docs/spec.md` is normative and says what was actually built; where it and the plan disagree, the
 spec and the code win. Record every deviation from the plan in the spec's decisions table.
 

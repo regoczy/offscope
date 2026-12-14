@@ -427,7 +427,7 @@ merge `check` reports the duplicate, and one entry is renumbered by hand.
 | R3-fix | Fix pass for R3 | fix | R3 | ☑ |
 | P | Publish 0.1.0 (user action) | release | R3-fix | ☑ |
 | A1 | Adopt in done-day (pilot) | rollout | P | ☐ |
-| A2 | Adopt in app-skeleton | rollout | A1 | ☐ |
+| A2 | Adopt in app-skeleton | rollout | A1, PF2 ([plugin-first onboarding](2026-12-14-plugin-first-onboarding.md)) | ☐ |
 
 Why the reviews sit where they do: **R1** covers everything that validates or rewrites a user's log
 file – the code where a bug loses data, and the format that is hardest to change later. **R2**

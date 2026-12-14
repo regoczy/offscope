@@ -3,7 +3,7 @@
 # Add: `offscope add` · Fixed: `offscope resolve <id>` · After hand edits: `offscope check`
 # There is no "done" status: resolving an entry deletes it (git history is the record).
 version: 1
-next_id: 14
+next_id: 15
 todos:
   - id: TODO-9
     title: related treats a path whose directories above the root differ in case as outside on macOS
@@ -51,4 +51,33 @@ todos:
       extension (and other IDE integrations) install through the `claude plugin`
       shell commands; possibly lead with the shell commands, which work
       everywhere.
+    logged: 2026-12-14
+  - id: TODO-14
+    title: A Claude Code user cannot start using offscope with the plugin alone
+    type: improvement
+    status: open
+    severity: medium
+    area: plugin
+    files:
+      - README.md
+      - skills/log/SKILL.md
+    finding: >-
+      The plugin ships the bundled CLI and its hooks tell the session how to run
+      it, but only once a TODO.yaml exists: in a repository without a log the
+      hooks stay silent, so creating the first log needs "npx offscope init".
+      The README's quick start also leads with "npm install --save-dev offscope"
+      and points to the plugin only afterwards, which suggests both are needed.
+      Users' own commands (view, list) are only reachable through the long
+      plugin cache path without npm.
+    trigger: >-
+      The next step that touches the plugin's skills or the README's install
+      sections.
+    notes: >-
+      Possible shape: an /offscope:init skill or command that runs init with the
+      plugin's own CLI (optionally /offscope:view and /offscope:list), and a
+      README that offers two paths: Claude Code = install the plugin +
+      /offscope:init; npm only for CI, pre-commit hooks and other agents. Verify
+      in the Claude Code plugin docs whether ${CLAUDE_PLUGIN_ROOT} is
+      substituted in skill and command text, not only in hooks. Related to
+      TODO-13 (same README section).
     logged: 2026-12-14
