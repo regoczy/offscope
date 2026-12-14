@@ -59,7 +59,7 @@ With the plugin enabled, Claude gets feedback without being asked. At session st
 This repository logs out-of-scope findings with offscope. TODO.yaml: 4 open (1 blocked), 1 wontfix.
 A bug or improvement outside your current task is not fixed on the spot and not dropped: log it with "offscope add" and tell the user. Fixing an entry means "offscope resolve <id>" in the same change.
 The full convention: the offscope:log skill, or "offscope guide".
-Run offscope as: node '/home/you/.claude/plugins/cache/offscope/offscope/0.1.0/dist/offscope.mjs' <command>
+Run offscope as: node '/home/you/.claude/plugins/cache/offscope/offscope/0.1.1/dist/offscope.mjs' <command>
 ```
 
 After editing a file that an open entry names:
@@ -140,7 +140,7 @@ Only Node 22 or later is needed on the machine; nothing is added to the project.
 version with `npx`, or install it once globally:
 
 ```sh
-npx --yes offscope@0.1.0 check
+npx --yes offscope@0.1.1 check
 npm install --global offscope        # then: offscope check
 ```
 
@@ -148,7 +148,7 @@ As a git pre-commit hook (`.git/hooks/pre-commit`, executable):
 
 ```sh
 #!/bin/sh
-git diff --cached --quiet -- TODO.yaml || npx --yes offscope@0.1.0 check
+git diff --cached --quiet -- TODO.yaml || npx --yes offscope@0.1.1 check
 ```
 
 ### CI
@@ -173,7 +173,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - run: npx --yes offscope@0.1.0 check --base origin/${{ github.base_ref || 'main' }}
+      - run: npx --yes offscope@0.1.1 check --base origin/${{ github.base_ref || 'main' }}
 ```
 
 In an npm project, install the dependencies first (`- run: npm ci`) and run the installed version:

@@ -5,6 +5,11 @@ versions follow [Semantic Versioning](https://semver.org/). While the version is
 version may change the command line; the file format changes only with a new format `version` and
 a migration.
 
+## 0.1.1 – 2026-12-14
+
+No change to the CLI, the format or the plugin. The first version published by the release
+workflow through npm trusted publishing, so it carries a provenance attestation.
+
 ## 0.1.0 – 2026-12-14
 
 The first release.
