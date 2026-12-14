@@ -2,7 +2,7 @@
 # Add: `offscope add` · Fixed: `offscope resolve <id>` · After hand edits: `offscope check`
 # There is no "done" status: resolving an entry deletes it (git history is the record).
 version: 1
-next_id: 7
+next_id: 8
 todos:
   - id: TODO-1
     title: The bundled CLI is about 1 MB, mostly zod
@@ -80,4 +80,24 @@ todos:
     notes: >-
       Use asciiJson in check's toJson output and extend the spec sentence under
       "Exit codes and streams" to every --json output.
+    logged: 2026-12-14
+  - id: TODO-7
+    title: The HTML copy prompt names the CLI command before the guide defines it
+    type: improvement
+    status: open
+    severity: low
+    area: view
+    files:
+      - src/view/logic.ts
+    finding: >-
+      promptFor() tells the session to run "offscope resolve <id>", or "npx
+      offscope resolve <id>" when offscope is a dev dependency. S6 defines the
+      canonical way a session runs the CLI (the guide's command reference, the
+      SessionStart hook's exact command); the prompt text was written before
+      that and may disagree with it.
+    trigger: >-
+      S6, when the guide text and the hook's command line are written.
+    notes: >-
+      Take the command wording from the guide text (one source), and keep the
+      prompt working without the plugin.
     logged: 2026-12-14

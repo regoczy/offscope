@@ -15,6 +15,7 @@ import { related } from './commands/related';
 import { render } from './commands/render';
 import { resolve } from './commands/resolve';
 import { schema } from './commands/schema';
+import { view } from './commands/view';
 import { FileError, RefusedError, UsageError } from './io/errors';
 import { VERSION } from './version';
 
@@ -163,13 +164,17 @@ Options:
       }),
   },
   render: {
-    summary: 'Render the log as Markdown',
-    usage: 'offscope render --format md [-o <file>] [filters] [--all] [--file <path>]',
-    details: `Prints the open work as Markdown - a summary, a table and one section per entry - for a
-pull request or an issue. The wontfix decisions are counted, and included with --all.
+    summary: 'Render the log as Markdown or as an HTML page',
+    usage: 'offscope render --format md|html [-o <file>] [filters] [--all] [--file <path>]',
+    details: `Markdown: the open work - a summary, a table and one section per entry - for a pull request
+or an issue. The wontfix decisions are counted, and included with --all.
+
+HTML: one self-contained page with search, filters and sorting; it makes no network request. It
+always includes the wontfix decisions, on their own tab; the filters narrow the entries.
+"offscope view" writes the page of the whole log and opens it.
 
 Options:
-  --format md          The output format: Markdown (HTML follows in a later version)
+  --format md|html     The output format
   -o, --output <file>  Write to this file instead of standard output
 
 ${FILTER_HELP}`,
@@ -185,6 +190,30 @@ ${FILTER_HELP}`,
         format: str(values.format),
         output: str(values.output),
         filter: readFilter(values),
+      });
+    },
+  },
+  view: {
+    summary: 'Open the log as an HTML page in the browser',
+    usage: 'offscope view [--no-open] [-o <file>] [--file <path>]',
+    details: `Writes the HTML page of the whole log - search, filters, sorting, and a prompt to copy for
+each entry - into a private directory under the OS temp directory, prints its path and opens it
+in the default browser. The page is read-only and makes no network request; run "view" again
+after the log changed.
+
+Options:
+  --no-open            Write the page and print its path, but do not open it
+  -o, --output <file>  Write the page to this file instead`,
+    options: {
+      'no-open': { type: 'boolean' },
+      output: { type: 'string', short: 'o' },
+    },
+    run: (ctx, values, positionals) => {
+      noPositionals('view', positionals);
+      return view(ctx, {
+        file: str(values.file),
+        output: str(values.output),
+        open: values['no-open'] !== true,
       });
     },
   },

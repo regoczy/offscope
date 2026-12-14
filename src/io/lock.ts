@@ -3,22 +3,15 @@
  * the OS temp directory), so that concurrent `add` and `resolve` calls take turns. A lock whose
  * owner died, or that is older than any real operation takes, is taken over.
  */
-import { createHash, randomUUID } from 'node:crypto';
-import {
-  lstatSync,
-  mkdirSync,
-  readFileSync,
-  realpathSync,
-  statSync,
-  unlinkSync,
-  writeFileSync,
-} from 'node:fs';
-import { hostname, tmpdir, userInfo } from 'node:os';
+import { randomUUID } from 'node:crypto';
+import { readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { FileError } from './errors';
 import { describeFsError } from './files';
 import { processAlive } from './process';
+import { fileKey, preparePrivateDirectory, userDirectory } from './userdir';
 
 export interface LockOptions {
   /** How long to wait for another holder. */
@@ -47,61 +40,14 @@ const TAKEOVER_STALE_MS = 5_000;
  */
 const TRANSIENT_CREATE = new Set(['EEXIST', 'EPERM', 'EACCES', 'EBUSY']);
 
-/** The current user, for the name of the lock directory: the uid, or the user name on Windows. */
-function userTag(): string {
-  try {
-    const info = userInfo();
-    const tag = info.uid >= 0 ? String(info.uid) : info.username;
-    return tag.replace(/[^A-Za-z0-9._-]/g, '_') || 'user';
-  } catch {
-    // No passwd entry (some containers): fall back to the numeric uid where there is one.
-    return String(process.getuid?.() ?? 'user');
-  }
-}
-
-/** `<os temp>/offscope-<user>`: one per user, so that users of one machine do not share locks. */
+/** `<os temp>/offscope-<user>/locks`: one per user, so that users of one machine do not share locks. */
 export function lockDirectory(): string {
-  return join(tmpdir(), `offscope-${userTag()}`, 'locks');
+  return userDirectory('locks');
 }
 
 /** The lock file for a log file: one per real path, compared case-insensitively. */
 export function lockPathFor(file: string, dir = lockDirectory()): string {
-  let real = file;
-  try {
-    real = realpathSync.native(file);
-  } catch {
-    // The caller reports a missing log file; locking its spelled path is fine.
-  }
-  const hash = createHash('sha256').update(real.toLowerCase()).digest('hex').slice(0, 32);
-  return join(dir, `${hash}.lock`);
-}
-
-/**
- * Creates the lock directory, private to the user (mode 0700), and makes sure on POSIX systems
- * that the user owns it: in a shared temp directory another user could have created it first.
- */
-function prepareDirectory(dir: string) {
-  try {
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
-  } catch (error) {
-    throw new FileError(`cannot create the lock directory ${dir}: ${describeFsError(error)}.`);
-  }
-  const uid = process.getuid?.();
-  if (uid === undefined) return;
-  const parent = join(dir, '..');
-  for (const path of [parent, dir]) {
-    let owner: number;
-    try {
-      owner = lstatSync(path).uid;
-    } catch {
-      continue;
-    }
-    if (owner !== uid) {
-      throw new FileError(
-        `the lock directory ${path} belongs to another user; delete it, or set TMPDIR to a private directory.`,
-      );
-    }
-  }
+  return join(dir, `${fileKey(file)}.lock`);
 }
 
 function readLock(path: string): LockContent | null {
@@ -190,7 +136,7 @@ export async function withLock<T>(
     created: Date.now(),
     token: randomUUID(),
   };
-  prepareDirectory(dir);
+  preparePrivateDirectory(dir, 'the lock directory');
 
   const deadline = Date.now() + timeoutMs;
   for (let attempt = 0; ; attempt += 1) {

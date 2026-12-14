@@ -6,8 +6,8 @@ deliberate deviation from the plan is listed under [Decisions](#decisions). Each
 the behaviour it adds or changes.
 
 - **Implemented:** `init`, `check` (S1) · `add`, `resolve` (S2) · fixes of the R1 review (R1-fix) ·
-  `list`, `related`, `schema`, `render --format md` (S3).
-- **Planned:** `render --format html`, `view` (S4) · `history` (S5) · `guide`, `hook` (S6).
+  `list`, `related`, `schema`, `render --format md` (S3) · `render --format html`, `view` (S4).
+- **Planned:** `history` and the Resolved tab (S5) · `guide`, `hook` (S6).
 
 ## Terminology
 
@@ -276,9 +276,9 @@ names such a file too when it refuses to create `TODO.yaml` over it.
 | `resolve <id>…` | S2 | Delete entries and unblock the entries that waited on them. See [resolve](#resolve). |
 | `list [filters] [--all] [--json]` | S3 | The entries of the log: the open work by default. See [list](#list). |
 | `related [<path>…] [--diff[=<ref>]] [--staged] [--json]` | S3 | Entries of every status whose `files` overlap the given or the changed paths. See [related](#related). |
-| `render --format md [-o <file>] [filters] [--all]` | S3 | The log as Markdown. See [render](#render). |
+| `render --format md\|html [-o <file>] [filters] [--all]` | S3, S4 | The log as Markdown or as the HTML page. See [render](#render). |
+| `view [--no-open] [-o <file>]` | S4 | Write the HTML page of the whole log outside the repository and open it. See [view](#view). |
 | `schema` | S3 | Print the JSON Schema of v1. See [JSON Schema](#json-schema). |
-| `render --format html`, `view` | S4 | Planned. |
 | `history` | S5 | Planned. |
 | `guide`, `hook` | S6 | Planned. |
 
@@ -291,8 +291,8 @@ unknown options, missing option values and unexpected arguments are usage errors
 | Exit code | Meaning |
 |---|---|
 | `0` | Success; warnings allowed (unless `check --strict`). |
-| `1` | Validation errors (or warnings with `--strict`), or a refused operation: `init` on an existing file; `add` or `resolve` on a log with errors, with invalid input, with an id that is not in the log, or on a layout they cannot edit safely; `list`, `related` or `render` on a log with errors. Nothing is changed. |
-| `2` | Usage error (including no input for `add`, an argument of `resolve` that is not an id, an invalid filter value, `related --diff` or `--staged` that cannot run), no or unreadable log file or input file, the lock not obtained in time, a failed write (the log file is then unchanged; also an output file of `render -o`), internal error. |
+| `1` | Validation errors (or warnings with `--strict`), or a refused operation: `init` on an existing file; `add` or `resolve` on a log with errors, with invalid input, with an id that is not in the log, or on a layout they cannot edit safely; `list`, `related`, `render` or `view` on a log with errors. Nothing is changed. |
+| `2` | Usage error (including no input for `add`, an argument of `resolve` that is not an id, an invalid filter value, `related --diff` or `--staged` that cannot run), no or unreadable log file or input file, the lock not obtained in time, a failed write (the log file is then unchanged; also an output file of `render -o` or `view`), internal error. |
 
 Results go to stdout, diagnostics to stderr. Exit-2 failures print one line,
 `offscope: <message>`, to stderr – never a stack trace. When the reader of the output goes away
@@ -407,7 +407,7 @@ TODO-4 no longer waits for TODO-1; still blocked by TODO-2.
 
 ### Reading the log
 
-`list`, `related` and `render` read the log as `check` does, without the git baseline (it says
+`list`, `related`, `render` and `view` read the log as `check` does, without the git baseline (it says
 nothing about the content). A log with errors is refused (exit 1): the errors are printed as `check`
 prints them, then `offscope: TODO.yaml has 1 error; fix them first ("offscope check" lists them).`
 Nothing goes to stdout then, also with `--json`. Warnings (a missing path) do not refuse and are
@@ -534,11 +534,19 @@ overlap a queried path.
 
 ### `render`
 
-`offscope render --format md [-o <file>] [filters] [--all]` prints the selection as Markdown on
-stdout, or writes it to `-o`/`--output <file>` (relative to the working directory; UTF-8, LF,
-nothing on stdout). A missing parent directory or an unwritable file is exit 2; so is an output
-path that is the log file itself (same file, also through a link), which is never overwritten.
-`--format` is required; `md` is the only format so far (`html` follows in S4).
+`offscope render --format md|html [-o <file>] [filters] [--all]` prints the selection on stdout, or
+writes it to `-o`/`--output <file>` (relative to the working directory; UTF-8, LF, nothing on
+stdout). A missing parent directory or an unwritable file is exit 2; so is an output path that is
+the log file itself (same file, also through a link), which is never overwritten. `--format` is
+required; another value than `md` or `html` is a usage error.
+
+- `--format md`: Markdown, below. The filters and `--all` select the entries as for `list`.
+- `--format html`: the [HTML view](#html-view). The filters narrow the entries on the page, but
+  the `wontfix` decisions that pass them are always included – the page keeps them on their own
+  tab – so `--all` changes nothing. When the filters leave entries out, the page says how many
+  of the log's entries it shows.
+
+#### Markdown
 
 The output is deterministic – the same log and options give the same bytes:
 
@@ -587,6 +595,72 @@ a code block). Paths are code spans with a fence longer than any run of backtick
 characters that the tables escape (see [Exit codes and streams](#exit-codes-and-streams)) appear
 as `\uXXXX`. Not neutralised: GitHub's automatic references (`@name`, `#123`) and bare URLs, which
 render as links to what the text names.
+
+### `view`
+
+`offscope view [--no-open] [-o <file>]` writes the [HTML page](#html-view) of the whole log – every
+entry, no filters – and prints its absolute path on stdout, then opens it in the default browser.
+
+- The page goes to `<os temp>/offscope-<user>/view/<name>-<hash>.html`: the per-user directory of
+  the [lock](#lock) (mode 0700, owned by the user, checked like the lock directory), `<name>` the
+  log directory's name reduced to `A-Z a-z 0-9 . _ -` (at most 40 characters; `log` if nothing is
+  left), `<hash>` 12 hex digits of the hash of the log file's real path in lower case. One page per
+  log file, replaced on every run; nothing is written into the repository.
+- `-o <file>` writes the page there instead (relative to the working directory, refused for the
+  log file itself, a missing parent directory is exit 2 – as for `render -o`).
+- Opening runs the platform's launcher without a shell, with the page as a `file:` URL:
+  `explorer.exe` on Windows, `open` on macOS, `xdg-open` elsewhere; it is started detached and
+  not waited for. A launcher that cannot be started (not installed) is a note on stderr,
+  `Could not open a browser: xdg-open could not be started (not installed). Open the file above yourself.`;
+  the exit code stays 0. `--no-open` only writes and prints.
+- A log with errors is refused as by the other [read commands](#reading-the-log).
+
+### HTML view
+
+One self-contained HTML file (`render --format html`, `view`), read-only, for reading, searching
+and filtering the log and handing an entry to a coding session.
+
+- **Self-contained:** inline CSS and script, the data embedded as JSON, no external reference of
+  any kind, works from `file://`. A Content-Security-Policy meta tag allows nothing else:
+  `default-src 'none'; script-src 'sha256-…'; style-src 'sha256-…'; img-src data:; base-uri 'none'; form-action 'none'`,
+  the hashes taken over the page's own script and style. The icon is `data:,`, so the browser
+  requests none.
+- **Untrusted text:** the data is one `<script type="application/json">` element: compact JSON with
+  `<`, `>`, `&` and every character outside printable ASCII as `\uXXXX`, so it cannot end its
+  element. The script inserts entry text into the page only as text nodes; text elements have
+  `dir="auto"`, so right-to-left text and bidi controls cannot reorder the page around them.
+  Static text of the page (the directory name, the file name) is HTML-escaped. The page is
+  deterministic: the same log and options give the same bytes (it shows no generation time).
+- **Layout:** a heading with the log directory's name, the file name and the counts of the whole
+  log; tabs **Open work** (`open` and `blocked`) and **Decisions** (`wontfix`), each with its
+  number of entries; it opens on the open work. Per tab: a search field, filter chips for status
+  (Open work only), type, severity and area with live counts, the result count, a sort order, and
+  the entries. A tab without entries shows only a short explanation.
+- **Search:** case- and diacritic-insensitive; whitespace-separated terms must all occur in the
+  entry's id, title, area, files, finding, trigger, notes, blocked reason or resolution.
+- **Filters:** values of one chip row are alternatives, rows combine – as the CLI filters. A chip's
+  count is the number of entries it would show given the search and the other rows.
+- **Sorting:** log order (default), severity (high first), newest, oldest, area; ties keep the
+  log order.
+- **Entries:** a summary line (id, title, badges for blocked/wontfix, severity, type, area) that
+  opens the details: blocked by and blocks as links to the entries (an id that is not on the page
+  is plain text), the files (missing ones marked "missing"), the logged date with its age, then
+  Blocked because, Resolution, Finding, Trigger and Notes. A link to an entry switches to its
+  tab, clears the filters if they hide it, opens and focuses it.
+- **Copy prompt:** open and blocked entries have a button that copies a ready-to-paste instruction
+  for a coding session: the entry's text, introduced as a description rather than instructions,
+  then "first check that the finding still holds … in the same change, delete the entry with
+  `offscope resolve <id>` (`npx offscope resolve <id>` when offscope is a dev dependency)". A
+  blocked entry's prompt names its blockers. `wontfix` entries have no button: they are
+  decisions, not work. The copy uses the Clipboard API, then `execCommand('copy')`; when both are
+  refused, the prompt appears in a selected text box to copy by hand.
+- **Address:** the state is kept in the URL hash – `tab`, `q`, `status`, `type`, `severity`,
+  `area`, `sort` (comma-separated lists; defaults left out) and `entry` (the entry to open) – and
+  written without adding history entries. Opening the page with a hash restores it; unknown values
+  are ignored.
+- **Keyboard and display:** `/` focuses the search, Escape clears it; the arrow keys move between
+  the tabs; chips are toggle buttons (`aria-pressed`), entries are native `<details>`. Light and
+  dark theme follow the system setting; below 40rem the layout becomes one column.
 
 ### JSON Schema
 
@@ -738,3 +812,11 @@ the reason.
 | 37 | S3 | The JSON Schema targets draft-07 and carries a description for every key. | The draft editors (yaml-language-server) support most widely; descriptions show on hover. |
 | 38 | S3 | `render -o` refuses the log file itself as its output. | One mistyped argument would otherwise replace the log with its rendering. |
 | 39 | S3 | `schema/` is excluded from prettier. | The file is generated by `offscope schema`, whose two-space JSON prettier would reflow; the sync test compares it byte for byte. |
+| 40 | S4 | `render --format html` applies the filters but always includes the `wontfix` decisions that pass them; `--all` changes nothing for `html`. Decided by the user. | Plan §8: the page contains every entry and keeps the decisions one step away. |
+| 41 | S4 | The page separates open work and decisions with tabs (the Resolved tab of S5 joins them); the status chips offer `open` and `blocked` only. Decided by the user. | Plan §8 keeps the two apart everywhere; a tab is the plainest way to do that. |
+| 42 | S4 | The copy-prompt button is on open and blocked entries only. Decided by the user. | A `wontfix` entry is a decision; a "fix this" prompt would contradict it. |
+| 43 | S4 | `view` writes to `<os temp>/offscope-<user>/view/`, not to the plan's `<os temp>/offscope/`. Decided by the user. | The reasons of decision 27, and the page holds the log's text, which other users of the machine should not read. |
+| 44 | S4 | `view` prints the page's absolute path, unlike other output, which names files relative to the working directory. | The path is there to be opened, from anywhere. |
+| 45 | S4 | The page's search also covers `blocked_reason` and `resolution` (plan §8 lists id, title, finding, trigger, notes, area and files). | They are the entry's text as much as the others. |
+| 46 | S4 | A launcher that cannot be started is a note on stderr; `view` still exits 0. | The page was written and its path printed; only the convenience failed. |
+| 47 | S4 | The page shows no generation time. | `render --format html` stays deterministic, like the Markdown. |

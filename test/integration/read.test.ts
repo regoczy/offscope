@@ -219,9 +219,8 @@ describe('offscope render --format md', () => {
   });
 
   it.each([
-    [[], 'offscope: render needs a format: --format md. Run "offscope render --help".\n'],
-    [['--format', 'html'], 'offscope: --format html is not available yet; use --format md.\n'],
-    [['--format', 'pdf'], 'offscope: unknown format "pdf"; use --format md.\n'],
+    [[], 'offscope: render needs a format: --format md or --format html.\n'],
+    [['--format', 'pdf'], 'offscope: unknown format "pdf"; use --format md or --format html.\n'],
   ])('refuses %j as a usage error', async (args, stderr) => {
     expect(await runCli(['render', ...args], project())).toEqual({ code: 2, stdout: '', stderr });
   });
