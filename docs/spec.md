@@ -957,6 +957,8 @@ The package root is the plugin root:
 - `.claude-plugin/plugin.json` - the manifest (`name: offscope`, `version` - always the package's
   version, which is how Claude Code notices an update of an npm-sourced plugin - description,
   author, homepage, repository, licence, keywords).
+- `.claude-plugin/icon.png` - the icon a plugin directory shows (a 1024 px square PNG). Its source,
+  `.claude-plugin/icon.svg`, stays in the repository and out of the package.
 - `hooks/hooks.json` - `SessionStart` (no matcher: every source) and `PostToolUse` with the
   matcher `Edit|Write|NotebookEdit`, both running `node` with the arguments
   `${CLAUDE_PLUGIN_ROOT}/dist/offscope.mjs` and `hook` in exec form (no shell, also on Windows),
@@ -987,8 +989,9 @@ The npm package `offscope` is the CLI and the plugin at once:
   shim on Windows). No `main` or `exports`: there is no programmatic API.
 - Contents (the `files` allow-list, plus what npm always adds): `dist/offscope.mjs`,
   `dist/THIRD-PARTY-NOTICES.txt`, `schema/offscope.v1.schema.json`, `.claude-plugin/plugin.json`,
-  `hooks/hooks.json`, `skills/log/SKILL.md`, `skills/fix/SKILL.md`, `README.md`, `LICENSE`,
-  `CHANGELOG.md`, `package.json`. A smoke test compares the packed file list with this one.
+  `.claude-plugin/icon.png`, `hooks/hooks.json`, `skills/log/SKILL.md`, `skills/fix/SKILL.md`,
+  `README.md`, `LICENSE`, `CHANGELOG.md`, `package.json`. A smoke test compares the packed file
+  list with this one.
 - No runtime dependencies: `yaml` and `zod` are bundled into `dist/offscope.mjs`. The build writes
   their licence texts to `dist/THIRD-PARTY-NOTICES.txt` (every package under `node_modules` that
   contributes code to the bundle; the build fails when one has no licence file).

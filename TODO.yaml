@@ -108,22 +108,3 @@ todos:
       Name https://github.com/regoczy/offscope/issues in the message; keep it
       one line plus the hint.
     logged: 2026-12-14
-  - id: TODO-12
-    title: The plugin has no icon
-    type: improvement
-    status: open
-    severity: low
-    area: plugin
-    files:
-      - .claude-plugin/plugin.json
-    finding: >-
-      "claude plugin validate" warns ICON_MISSING: the plugin directory
-      catalogue looks for a square PNG (512 to 2048 px) at
-      .claude-plugin/icon.png or an icon field in plugin.json. The plugin works
-      without one; a listing would show a placeholder.
-    trigger: >-
-      Before the plugin is submitted to a plugin directory, or a user asks.
-    notes: >-
-      The validator says the icon is taken only the first time the plugin is
-      submitted, so add it before that.
-    logged: 2026-12-14

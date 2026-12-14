@@ -23,6 +23,7 @@ const PKG = JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8')) as { ve
 
 /** Every file the published package contains, and nothing else. */
 const PACKAGE_FILES = [
+  '.claude-plugin/icon.png',
   '.claude-plugin/plugin.json',
   'CHANGELOG.md',
   'LICENSE',

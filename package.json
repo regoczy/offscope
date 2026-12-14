@@ -34,6 +34,7 @@
     "hooks/",
     "skills/",
     ".claude-plugin/plugin.json",
+    ".claude-plugin/icon.png",
     "CHANGELOG.md"
   ],
   "engines": {
