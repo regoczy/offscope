@@ -17,7 +17,7 @@
 1. Read the "Review steps" section of the master plan and `docs/reviews/README.md`, then this file.
 2. For every finding: fix it with a regression test, or record under its **Fix pass** line why it
    is not fixed – *rejected* (with the reason) or *deferred* (with the id of the `TODO.yaml` entry).
-3. **F1 is addressed to the user** and must be answered before anything is pushed; do not rewrite
+3. **F1 is addressed to the user**, who has answered it (see its "User's decision"); do not rewrite
    documents or history on your own judgement. F3, F5 and F7 touch a recorded decision or something
    a consumer can observe: each names the options – ask the user before implementing.
 4. Four findings are entries of this repository's `TODO.yaml`, and the user asked for the first
@@ -182,6 +182,12 @@ Both are irreversible once pushed. This is a decision, not a defect of the code.
   history unless the history is rewritten – the user decides whether that matters.
 - E-mail: (a) accepted as it is; (b) rewrite the author of the 14 commits to a GitHub no-reply
   address before the first push (only the user runs that).
+
+**User's decision (2026-12-14):** option (a) for both. The two projects are the author's own and
+may be named; they may become public on GitHub themselves. The e-mail address is already public
+on the author's GitHub profile. Nothing is rewritten – neither the documents nor the history.
+R3-fix records this as one line in the spec's decisions table (the rule of `CLAUDE.md` and plan §1
+about names of private projects does not cover these two) and changes nothing else for F1.
 
 **Fix pass:**
 
@@ -521,4 +527,4 @@ Not findings; collected here because this review verified them against the curre
   publishing, or the workflow's `npm publish` is refused. The workflow file name and
   `repository.url` must match exactly (`release.yml`, `regoczy/offscope`).
 - The schema URL, the README image and the badges resolve only after the push to `main`.
-- Answer F1 before the push.
+- F1 is answered: nothing needs to change before the push.
