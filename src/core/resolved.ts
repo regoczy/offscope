@@ -55,7 +55,14 @@ export interface HistoryInfo {
   commits: number;
   /** The number of those commits whose version of the log could not be read. */
   skipped: number;
-  /** False in a shallow clone: older commits are missing. */
+  /**
+   * The number of those commits whose version of the log is not in the repository: a partial
+   * clone without the file's old contents (git is not allowed to fetch them).
+   */
+  missing: number;
+  /** True in a shallow clone: older commits are missing. */
+  shallow: boolean;
+  /** False when commits or versions are missing (`shallow`, `missing`). */
   complete: boolean;
 }
 
@@ -81,14 +88,20 @@ export function describeResolved(entries: readonly { days_open: number | null }[
 }
 
 /**
- * Notes on how complete the history is, as sentences: a shallow clone, unreadable versions. Empty
+ * Notes on how complete the history is, as sentences: a shallow clone, versions missing from a
+ * partial clone, unreadable versions. Empty
  * when there is nothing to say.
  */
 export function historyNotes(info: HistoryInfo, file: string): string[] {
   const notes: string[] = [];
-  if (!info.complete) {
+  if (info.shallow) {
     notes.push(
       'This is a shallow clone: entries resolved before its oldest commit are missing, and entries of that commit count as logged there.',
+    );
+  }
+  if (info.missing > 0) {
+    notes.push(
+      `${plural(info.missing, 'version')} of ${file} ${info.missing === 1 ? 'is' : 'are'} not in this partial clone and ${info.missing === 1 ? 'was' : 'were'} not read (offscope does not fetch): entries resolved there are missing.`,
     );
   }
   if (info.skipped > 0) {

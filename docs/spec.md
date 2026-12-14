@@ -7,7 +7,7 @@ the behaviour it adds or changes.
 
 - **Implemented:** `init`, `check` (S1) · `add`, `resolve` (S2) · fixes of the R1 review (R1-fix) ·
   `list`, `related`, `schema`, `render --format md` (S3) · `render --format html`, `view` (S4) ·
-  `history` and the Resolved tab (S5).
+  `history` and the Resolved tab (S5) · fixes of the R2 review (R2-fix).
 - **Planned:** `guide`, `hook` (S6).
 
 ## Terminology
@@ -197,6 +197,9 @@ file absent at the base stay silent skips (a first pull request that adds the lo
 Git is run without a shell, with an argument array, in the directory of the log file as the file
 system spells it (its real path, so `--file todo.yaml` finds a tracked `TODO.yaml` on a
 case-insensitive file system); the base version is read with `git show <commit>:./<file name>`.
+In a partial clone (`--filter=blob:none`) that lacks the base version, git fetches it from the
+remote: this is the one place where offscope lets git fetch (the read side never does, see
+[history](#history)).
 
 ## Diagnostics
 
@@ -303,8 +306,8 @@ Text from the log is untrusted. Diagnostics and the messages of `add` and `resol
 ASCII-escaped (see [Diagnostics](#diagnostics)). The tables of `list` and `related` and the output
 of `history` print it as written, except control characters (C0, DEL, C1), bidi controls (U+061C, U+200E, U+200F,
 U+202A–U+202E, U+2066–U+2069), line and paragraph separators and lone surrogates, which appear as
-`\uXXXX`. The JSON of `list --json`, `related --json`, `history --json` and `schema` is ASCII:
-other characters are written as JSON `\uXXXX` escapes, which read back exactly. Commit subjects
+`\uXXXX`. Every JSON output – `--json` of `check`, `list`, `related` and `history`, and `schema` – is
+ASCII: other characters are written as JSON `\uXXXX` escapes, which read back exactly. Commit subjects
 are untrusted text too and are treated like entry text everywhere. Markdown is UTF-8 (see
 [render](#render)).
 
@@ -444,7 +447,8 @@ TODO-3  improvement  low       blocked  api   Retry policy is duplicated in two 
 
 With decisions shown, the groups are headed `Open work:` and `Decisions (wontfix):` and the summary
 reads `2 open (1 blocked), 1 wontfix.` Columns are padded to the widest cell (in user-perceived
-characters); the title is never cut. Nothing to show: `No open entries.`, or with filters
+characters, so an East Asian wide character, which takes two terminal columns, counts as one and
+shifts the rest of its row); the title is never cut. Nothing to show: `No open entries.`, or with filters
 `No entries match.`
 
 `--json` prints the [view model](#view-model) with the selected entries. It always includes the
@@ -490,7 +494,7 @@ not renamed or removed within a major version; new keys may be added.
   `blocks`, the ids of the entries whose `blocked_by` lists this one (log order), and
   `missing_files`, the paths of `files` that do not exist under the root (exact case).
 - Two optional keys carry the [history](#history): `history` (what the history read found:
-  `available`, `reason`, `commits`, `skipped`, `complete`) and `resolved` (the resolved
+  `available`, `reason`, `commits`, `skipped`, `missing`, `shallow`, `complete`) and `resolved` (the resolved
   entries, newest first). The HTML page has them unless `--no-history`; the Markdown with
   `--history`. `list --json` has neither.
 
@@ -506,7 +510,11 @@ The queried paths come from:
 
 - **arguments** – relative to the working directory, absolute paths allowed; a backslash is read
   as a separator on every platform (paths in the log never contain one); then made relative to the
-  root. A path outside the root matches nothing: it is named on stderr
+  root. A path that exists is then spelled as the file system spells it, so that on a
+  case-insensitive file system `SRC/a.ts` queries `src/a.ts`; a path that does not exist (a
+  deleted file) is compared as given. An empty argument is a usage error (exit 2): with an unset
+  variable, `related "$FILE"` would otherwise query the root. A path outside the root matches
+  nothing: it is named on stderr
   (`Ignored "../x.ts": it is outside the directory of TODO.yaml.`) and listed in `outside`.
 - **`--diff[=<ref>]`** – the files that differ between `<ref>` (default `HEAD`) and the working
   tree, staged or not, deleted ones included, plus the untracked files that are not ignored.
@@ -544,7 +552,8 @@ overlap a queried path.
 `offscope render --format md|html [-o <file>] [filters] [--all] [--[no-]history]` prints the
 selection on stdout, or
 writes it to `-o`/`--output <file>` (relative to the working directory; UTF-8, LF, nothing on
-stdout). A missing parent directory or an unwritable file is exit 2; so is an output path that is
+stdout). A missing parent directory or an unwritable file (a directory, such as `-o .`, which
+the message names `.`) is exit 2; so is an output path that is
 the log file itself (same file, also through a link), which is never overwritten. `--format` is
 required; another value than `md` or `html` is a usage error.
 
@@ -552,7 +561,8 @@ required; another value than `md` or `html` is a usage error.
 - `--format html`: the [HTML view](#html-view). The filters narrow the entries on the page, but
   the `wontfix` decisions that pass them are always included – the page keeps them on their own
   tab – so `--all` changes nothing. When the filters leave entries out, the page says how many
-  of the log's entries it shows.
+  of the log's entries it shows (resolved entries are not counted), and, when it has a history,
+  that its resolved entries are filtered the same way.
 - **History:** `html` includes the resolved entries of the [history](#history) unless
   `--no-history` is given; when git cannot be asked (not installed, not a work tree) the page
   says why its Resolved tab is empty. `md` includes them only with `--history`, as a section of
@@ -633,7 +643,9 @@ the default browser.
   log file itself, a missing parent directory is exit 2 – as for `render -o`).
 - Opening runs the platform's launcher without a shell, with the page as a `file:` URL:
   `explorer.exe` on Windows, `open` on macOS, `xdg-open` elsewhere; it is started detached and
-  not waited for. A launcher that cannot be started (not installed) is a note on stderr,
+  not waited for. The URL is percent-encoded (a comma as `%2C`), except that for `explorer.exe`
+  characters outside ASCII stay as they are: given their UTF-8 escapes, it opens the Documents
+  folder instead of the page. A launcher that cannot be started (not installed) is a note on stderr,
   `Could not open a browser: xdg-open could not be started (not installed). Open the file above yourself.`;
   the exit code stays 0. `--no-open` only writes and prints.
 - A log with errors is refused as by the other [read commands](#reading-the-log).
@@ -659,11 +671,14 @@ and filtering the log and handing an entry to a coding session.
   number of entries, and **Resolved** when the page has a history (not with `--no-history`); it
   opens on the open work. Per tab: a search field, filter chips for status
   (Open work only), type, severity and area with live counts, the result count, a sort order, and
-  the entries. A tab without entries shows only a short explanation.
+  the entries. A tab without entries shows only a short explanation. Headings: the page's `h1`,
+  a visually hidden `h2` naming the tab, and `h3` for the text sections of an entry.
 - **Search:** case- and diacritic-insensitive; whitespace-separated terms must all occur in the
   entry's id, title, area, files, finding, trigger, notes, blocked reason or resolution.
 - **Filters:** values of one chip row are alternatives, rows combine – as the CLI filters. A chip's
-  count is the number of entries it would show given the search and the other rows.
+  count is the number of entries it would show given the search and the other rows. An area chip
+  that is selected stays offered on a tab that has no entry with that area (with the count 0),
+  so an active filter is always visible and can be switched off.
 - **Sorting:** log order (default), severity (high first), newest, oldest, area; ties keep the
   log order.
 - **Entries:** a summary line (id, title, badges for blocked/wontfix, severity, type, area) that
@@ -690,13 +705,18 @@ and filtering the log and handing an entry to a coding session.
   decisions, not work. The copy uses the Clipboard API, then `execCommand('copy')`; when both are
   refused, the prompt appears in a selected text box to copy by hand.
 - **Address:** the state is kept in the URL hash – `tab` (`decisions`, `resolved`; a tab the page
-  does not have opens the open work), `q`, `status`, `type`, `severity`,
-  `area`, `sort` (comma-separated lists; defaults left out) and `entry` (the entry to open) – and
+  does not have opens the open work), `q`, `status`, `type`, `severity` (comma-separated lists),
+  `area` (repeated once per value – an area may contain a comma), `sort` (defaults left out) and `entry` (the entry to open) – and
   written without adding history entries. Opening the page with a hash restores it; unknown values
   are ignored.
 - **Keyboard and display:** `/` focuses the search, Escape clears it; the arrow keys move between
-  the tabs (wrapping around); chips are toggle buttons (`aria-pressed`), entries are native `<details>`. Light and
-  dark theme follow the system setting; below 40rem the layout becomes one column.
+  the tabs (wrapping around); chips are toggle buttons (`aria-pressed`), entries are native `<details>`. `/` is a
+  single-character shortcut that cannot be switched off (accepted: it is ignored while a text
+  field, select or editable element has the focus). Light and dark theme follow the system
+  setting; text has at least 4.5:1 contrast, including chips with nothing to show (muted, not
+  faded), and the boundaries of the search field, the sort box, chips and buttons 3:1. Below
+  40rem the layout becomes one column. An id longer than about eleven characters widens its own
+  summary line; the file name in the header wraps.
 
 ### JSON Schema
 
@@ -707,7 +727,9 @@ schema is committed as `schema/offscope.v1.schema.json`. It is generated from th
 The schema covers the structure: the top-level keys, `version`, `id_prefix` and `next_id` values,
 and per entry the fields of each status (required, allowed, unknown), enums, ids, single-line
 `title` and `area`, non-blank text, the `YYYY-MM-DD` shape of `logged`. It does not cover what
-relates values or needs the outside world – references in `blocked_by`, ids against `next_id`,
+relates values or needs the outside world – the upper bound of an id's number (2^53 − 1: the
+schema accepts `TODO-99999999999999999999`, `check` reports `id-invalid`), references in
+`blocked_by`, ids against `next_id`,
 duplicates, prefixes, real calendar dates, the future, path syntax and existence, git history.
 `check` remains the authority. The schema has no `$id` yet.
 
@@ -723,11 +745,22 @@ configuration cannot change what is parsed. It lists the commits that changed th
 (`git log --topo-order -- <path>`, oldest first after reversing), with git's default history
 simplification: a merge that took one side unchanged is followed through that side only, so
 changes that a merge discarded (`-s ours`) are not seen. Every version needed – each commit's,
-each parent's, and `HEAD`'s – is read with one `git cat-file --batch`.
+each parent's, and `HEAD`'s – is named by its blob id, read from the tree of the file's directory
+with one `git cat-file --batch`; a second one reads each distinct blob once.
+
+Git never fetches during a history read: it runs with `GIT_NO_LAZY_FETCH=1` (honoured from git
+2.45 on; an older git ignores it and fetches the missing versions of a partial clone). `related
+--diff` and `--staged` run git the same way.
 
 **Renames.** When the newest commit that created the file's path did so by a rename (`git
 diff-tree -M`), the history continues with the old path from that commit's parent, for at most
 10 renames. A file that was deleted and later added again (not a rename) keeps one history.
+Two limits follow, both accepted (a moved log is rare): only the newest creation of each path is
+examined, so after a rename, a deletion and a plain re-add the history under the old name is not
+read; and a commit on a branch forked before the rename that changed the file under its old path
+is in neither path's history – a resolve there is attributed to the merge that brought it in. In
+a partial clone, a rename whose content also changed may not be detected (git cannot compare
+contents it does not have).
 
 **Versions** are read leniently: YAML 1.2 (duplicate keys allowed, at most 100 alias expansions)
 with a mapping root that has a `todos` list (`null` is empty). An entry counts when it is a mapping
@@ -764,7 +797,12 @@ explicit `--history` are usage errors (exit 2): `offscope: history: the log file
 git work tree; resolved entries are read from git history.` A repository without commits and a
 log that was never committed have an empty history. A **shallow clone** gives an incomplete
 history (`complete: false`): entries resolved before its oldest commit are missing, and the entries
-of that commit count as logged there; the output says so.
+of that commit count as logged there; the output says so. A **partial clone** without the
+file's old contents (`--filter=blob:none`) gives an incomplete history too (`complete: false`,
+`missing` counts the commits whose version is not in the repository): such a version is not read
+– it is skipped like an unreadable one, but counted apart – and the output says so: `2 versions
+of TODO.yaml are not in this partial clone and were not read (offscope does not fetch): entries
+resolved there are missing.`
 
 **The current log** is read leniently as well – `history` works on a log that fails `check`, or
 one that predates offscope. A log that cannot be read that way is refused (exit 1):
@@ -814,7 +852,7 @@ its git history.` – all exit 0.
 ```json
 {
   "file": "TODO.yaml",
-  "history": { "available": true, "reason": null, "commits": 8, "skipped": 0, "complete": true },
+  "history": { "available": true, "reason": null, "commits": 8, "skipped": 0, "missing": 0, "shallow": false, "complete": true },
   "resolved": [
     {
       "id": "TODO-1",
@@ -835,8 +873,11 @@ its `logged_by`, or `null`. `short` is git's own abbreviation of the hash.
 
 **Speed.** Consecutive versions share most entries byte for byte, so a version is read entry by
 entry and each distinct entry text is parsed once; a layout that cannot be split with certainty
-(a flow list, an alias across entries, tabs) is parsed as a whole document, with the same result.
-500 commits of a 170-entry log take about 0.7 s.
+(a flow list, an alias across entries, tabs, a second `todos` key) is parsed as a whole document,
+with the same result. Each version is parsed as git delivers it and only its entries are kept,
+shared with the versions that have the same entry text; memory grows with the number of commits
+and entries, not with the file's size. 500 commits of a 170-entry log take about 0.7 s; 3,000
+commits of a 79 KB log about 4 s and 0.3 GB (was 1.1 GB before R2-fix).
 
 ## Writing the log
 
@@ -994,3 +1035,11 @@ the reason.
 | 56 | S5 | `history <id>` for an id that was never in the history exits 0 with a sentence (`state: unknown` in JSON). | Like `list --id` that matches nothing: the answer is information, not an error. |
 | 57 | S5 | Old versions keep only entries with a well-formed id and the known fields with the right type. | The page and the terminal can then rely on the shapes; anything else in old versions has no defined meaning. |
 | 58 | S5 | Versions are read entry by entry with an in-memory cache (falling back to the whole document); there is no cache in the OS temp directory. | 500 commits took 5.5 s parsed whole and take 0.7 s this way; the plan allows a temp cache only if the target needs one. |
+| 59 | R2-fix | The history read and `related` run git with `GIT_NO_LAZY_FETCH=1`; a version missing from a partial clone makes the history incomplete (`missing`, a note). `check --base` may still let git fetch the base version. Decided by the user (R2 F2). | Plan D7: the tool causes no network traffic on its own; `--base` is an explicit request for one version, and CI checkouts are often partial. |
+| 60 | R2-fix | The view model's `history` gains `missing` and `shallow`; `complete` is false when either says so. | The page and the terminal must tell a shallow clone from a partial one; keys may be added within a major version. |
+| 61 | R2-fix | A history branch forked before a rename of the log, and the history under an old name after rename, delete and re-add, are documented limits, not followed. Decided by the user (R2 F4). | A moved log is rare; following every path the file had needs a second history walk. |
+| 62 | R2-fix | `related` spells a query path that exists as the file system does before the case-sensitive comparison. Decided by the user (R2 F9). | A path typed by a person or passed by the S6 hook names the file on Windows and macOS in any case; a silent "no entries" would be wrong. |
+| 63 | R2-fix | `related ""` is a usage error. | An unset variable would otherwise query the root and match every entry. |
+| 64 | R2-fix | The page's address repeats `area` (`area=a&area=b`) instead of joining it with commas. | An area is a free label and may contain a comma. |
+| 65 | R2-fix | Table columns count user-perceived characters; East Asian wide characters are not counted as two columns. | Cosmetic; a width table would be a large addition to a zero-dependency bundle. |
+| 66 | R2-fix | The `/` shortcut of the page stays and cannot be switched off. | It is ignored in text fields, selects and editable elements, which covers the risk WCAG 2.1.4 addresses. |

@@ -173,7 +173,7 @@ describe('hostile entry text', () => {
     }
     const tags = new Set([...doc.body.querySelectorAll('*')].map((el) => el.tagName.toLowerCase()));
     const allowed =
-      'a button code dd details div dl dt h1 h3 header footer kbd label li main noscript ol option p script section select span summary input ul'.split(
+      'a button code dd details div dl dt h1 h2 h3 header footer kbd label li main noscript ol option p script section select span summary input ul'.split(
         ' ',
       );
     expect([...tags].filter((t) => !allowed.includes(t))).toEqual([]);
@@ -277,6 +277,27 @@ describe('the page', () => {
     expect(doc.querySelector('#entry-TODO-2 a')).toBeNull();
     expect($(doc, '#entry-TODO-2 dd').textContent).toBe('TODO-1');
     expect($(doc, '.note').textContent).toContain('shows 1 of the log');
+  });
+
+  it('counts only the log entries in the filter note, and says the resolved ones are filtered', () => {
+    const model = withHistory(viewModel([viewEntry('TODO-1')]), [
+      resolvedEntry('TODO-5'),
+      resolvedEntry('TODO-6'),
+    ]);
+    const { doc } = load(
+      page({ ...model, counts: { ...model.counts, total: 2 } }, { filtered: true }),
+    );
+    expect($(doc, '.note').textContent).toBe(
+      "This page was rendered with filters: it shows 1 of the log's 2 entries, and only the resolved entries that pass the same filters.",
+    );
+  });
+
+  it('heads the panel with the tab, between the page heading and the entry sections', () => {
+    const { doc } = load(page(withHistory(REALISTIC, [resolvedEntry('TODO-5')])));
+    const heading = () => $(doc, '#panel > h2').textContent;
+    expect(heading()).toBe('Open work');
+    $(doc, '#tab-resolved').click();
+    expect(heading()).toBe('Resolved');
   });
 
   it('copies the prompt with the Clipboard API', async () => {
@@ -461,7 +482,13 @@ describe('the Resolved tab', () => {
 
   it('notes a shallow clone and skipped versions', () => {
     const { doc } = load(
-      page(withHistory(REALISTIC, [resolvedEntry('TODO-5')], { complete: false, skipped: 1 })),
+      page(
+        withHistory(REALISTIC, [resolvedEntry('TODO-5')], {
+          shallow: true,
+          complete: false,
+          skipped: 1,
+        }),
+      ),
       {
         hash: '#tab=resolved',
       },

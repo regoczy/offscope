@@ -10,7 +10,7 @@ import { exactCaseExists } from '../io/discover';
 import { UsageError } from '../io/errors';
 import { readLogFile } from '../io/files';
 import { readBaseVersion } from '../io/git';
-import { plural } from '../render/text';
+import { asciiJson, plural } from '../render/text';
 import type { CommandContext, CommandOptions } from './context';
 import { displayPath, locateLogFile } from './paths';
 
@@ -42,7 +42,7 @@ export async function check(ctx: CommandContext, options: CheckOptions): Promise
   const failed = result.errors > 0 || (options.strict === true && result.warnings > 0);
 
   if (options.json) {
-    ctx.out(`${JSON.stringify(toJson(shown, result, failed, options.strict === true), null, 2)}\n`);
+    ctx.out(asciiJson(toJson(shown, result, failed, options.strict === true)));
   } else {
     report(ctx, shown, result, failed, options.strict === true);
   }

@@ -10,6 +10,12 @@ import { tempDir, writeFiles } from '../helpers/tmp';
 
 const cp = (...codes: number[]) => String.fromCodePoint(...codes);
 
+/** Whether the installed git is at least the given version. */
+function gitAtLeast(major: number, minor: number): boolean {
+  const [, a = '0', b = '0'] = /(\d+)\.(\d+)/.exec(git(tempDir(), ['--version'])) ?? [];
+  return Number(a) > major || (Number(a) === major && Number(b) >= minor);
+}
+
 function entry(id: string, more: { title?: string; logged?: string; type?: string } = {}): string {
   return `  - id: ${id}
     title: ${more.title ?? `Title of ${id}`}
@@ -46,7 +52,13 @@ const LINEAR = [
 
 interface HistoryJson {
   file: string;
-  history: { available: boolean; commits: number; skipped: number; complete: boolean };
+  history: {
+    available: boolean;
+    commits: number;
+    skipped: number;
+    missing: number;
+    complete: boolean;
+  };
   resolved: {
     id: string;
     title?: string;
@@ -89,6 +101,8 @@ describe('offscope history', () => {
       reason: null,
       commits: 2,
       skipped: 0,
+      missing: 0,
+      shallow: false,
       complete: true,
     });
     expect(json.resolved).toHaveLength(1);
@@ -227,11 +241,47 @@ todos:
     const clone = join(tempDir(), 'clone');
     git(origin, ['clone', '--quiet', '--depth', '2', pathToFileURL(origin).href, clone]);
     const json = await historyJson(clone);
-    expect(json.history.complete).toBe(false);
+    expect(json.history).toMatchObject({ complete: false, missing: 0 });
     expect(resolvedBy(json)).toEqual([['TODO-2', 'fix two', 'fix one']]);
     const text = await runCli(['history'], clone);
     expect(text.stdout).toContain('This is a shallow clone: entries resolved before');
   });
+
+  // GIT_NO_LAZY_FETCH needs git 2.45; older versions fetch the blobs.
+  it.skipIf(!gitAtLeast(2, 45))(
+    'does not fetch in a partial clone, and says that versions are missing',
+    async () => {
+      const origin = repo([
+        { text: log([entry('TODO-1'), entry('TODO-2'), entry('TODO-3')]), message: 'log' },
+        { text: log([entry('TODO-2'), entry('TODO-3')]), message: 'fix one' },
+        { text: log([entry('TODO-3')]), message: 'fix two' },
+      ]);
+      git(origin, ['config', 'uploadpack.allowFilter', 'true']);
+      const clone = join(tempDir(), 'clone');
+      git(origin, [
+        'clone',
+        '--quiet',
+        '--no-local',
+        '--filter=blob:none',
+        pathToFileURL(origin).href,
+        clone,
+      ]);
+      const absent = () =>
+        git(clone, ['rev-list', '--objects', '--all', '--missing=print'])
+          .split('\n')
+          .filter((line) => line.startsWith('?')).length;
+      expect(absent()).toBe(2);
+
+      const json = await historyJson(clone);
+      expect(json.history).toMatchObject({ commits: 3, missing: 2, complete: false });
+      expect(json.resolved).toEqual([]);
+      const text = await runCli(['history'], clone);
+      expect(text.stdout).toContain(
+        '2 versions of TODO.yaml are not in this partial clone and were not read (offscope does not fetch)',
+      );
+      expect(absent()).toBe(2);
+    },
+  );
 
   it('has an empty history for a log that was never committed', async () => {
     const dir = tempDir();

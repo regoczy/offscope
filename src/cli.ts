@@ -141,7 +141,7 @@ Options:
     usage: 'offscope related [<path>...] [--diff[=<ref>]] [--staged] [--json] [--file <path>]',
     details: `Paths are relative to the working directory. An entry matches when one of its files equals
 a path, or one of the two is a directory that contains the other (case-sensitive, as git
-compares). Entries of every status are shown, wontfix decisions included. The exit code is 0
+compares; an existing path is first spelled as the file system spells it). Entries of every status are shown, wontfix decisions included. The exit code is 0
 whether or not anything matches.
 
 Options:

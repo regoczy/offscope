@@ -126,6 +126,19 @@ todos:
     });
   });
 
+  it('writes ASCII-only JSON, with other characters as escapes', async () => {
+    const dir = repo({});
+    const sub = join(dir, `caf${String.fromCodePoint(0xe9)}`);
+    mkdirSync(sub);
+    writeFileSync(join(sub, 'TODO.yaml'), LOG([ENTRY('TODO-1')]));
+    const nested = await runCli(['--file', join(sub, 'TODO.yaml'), 'check', '--json'], dir);
+    expect(nested.stdout).toMatch(/^[\n\x20-\x7e]*$/);
+    expect(nested.stdout).toContain('"file": "caf\\u00e9/TODO.yaml"');
+    expect((JSON.parse(nested.stdout) as { file: string }).file).toBe(
+      `caf${String.fromCodePoint(0xe9)}/TODO.yaml`,
+    );
+  });
+
   it('reports entries as null in JSON when the file is not a log', async () => {
     const dir = repo({ 'TODO.yaml': 'todos: [\n' });
     const result = await runCli(['check', '--json', '--no-git'], dir);

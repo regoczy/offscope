@@ -2,7 +2,9 @@
 import { ChildProcess } from 'node:child_process';
 import type { SpawnOptions } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import { launcherFor, openInBrowser } from '../../src/io/open';
+import { explorerUrl, launcherFor, openInBrowser } from '../../src/io/open';
+
+const cp = (...codes: number[]) => String.fromCodePoint(...codes);
 
 interface Call {
   command: string;
@@ -39,6 +41,22 @@ describe('launcherFor', () => {
     });
     expect(launcherFor('/tmp/x.html', 'linux').command).toBe('xdg-open');
     expect(launcherFor('/tmp/x.html', 'freebsd').command).toBe('xdg-open');
+  });
+
+  it('keeps characters outside ASCII unescaped for explorer.exe, and only there', () => {
+    // Explorer falls back to the Documents folder on UTF-8 escapes such as %C3%A9.
+    const dir = `C:\\Users\\Jos${cp(0xe9)} ${cp(0x5f20, 0x1f600)}\\a%20,#`;
+    const [url] = launcherFor(`${dir}\\page.html`, 'win32').args;
+    expect(url).toBe(
+      `file:///C:/Users/Jos${cp(0xe9)}%20${cp(0x5f20, 0x1f600)}/a%2520%2C%23/page.html`,
+    );
+    expect(launcherFor(`/tmp/Jos${cp(0xe9)}/x.html`, 'linux').args[0]).toBe(
+      'file:///tmp/Jos%C3%A9/x.html',
+    );
+  });
+
+  it('leaves an escape that is not UTF-8 as it is', () => {
+    expect(explorerUrl('file:///C:/a%FF%41b%C3%A9')).toBe(`file:///C:/a%FF%41b${cp(0xe9)}`);
   });
 });
 

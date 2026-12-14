@@ -207,6 +207,15 @@ describe('offscope render --format md', () => {
     expect(readFileSync(join(dir, 'TODO.yaml'), 'utf8')).toBe(LOG);
   });
 
+  it('names the working directory as . when it is the output', async () => {
+    const result = await runCli(['render', '--format', 'md', '-o', '.'], project());
+    expect(result).toEqual({
+      code: 2,
+      stdout: '',
+      stderr: 'offscope: cannot write .: it is a directory\n',
+    });
+  });
+
   it('reports a missing output directory in one line', async () => {
     const dir = project();
     const result = await runCli(['render', '--format', 'md', '-o', 'nowhere/x.md'], dir);

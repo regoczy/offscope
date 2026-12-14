@@ -7,6 +7,7 @@ import { realpathSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
 import type { BaseInput } from '../core/check';
 import { UsageError } from './errors';
+import { GIT_ENV } from './history';
 
 interface GitResult {
   ok: boolean;
@@ -15,12 +16,20 @@ interface GitResult {
   missing: boolean;
 }
 
-function git(args: string[], cwd: string): Promise<GitResult> {
+/**
+ * Runs git. `env` is the process environment unless given: `check --base` may let git fetch a
+ * missing version in a partial clone (the user asked for that comparison); `related` may not.
+ */
+function runGit(
+  args: string[],
+  cwd: string,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<GitResult> {
   return new Promise((done) => {
     execFile(
       'git',
       args,
-      { cwd, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, windowsHide: true },
+      { cwd, env, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, windowsHide: true },
       (error, stdout) => {
         const missing = (error as NodeJS.ErrnoException | null)?.code === 'ENOENT';
         done({ ok: error === null, stdout, missing });
@@ -61,7 +70,7 @@ export async function readBaseVersion(
   if (explicit && ref.startsWith('-')) {
     throw new UsageError(`--base: "${ref}" is not a git ref.`);
   }
-  const inside = await git(['rev-parse', '--is-inside-work-tree'], cwd);
+  const inside = await runGit(['rev-parse', '--is-inside-work-tree'], cwd);
   if (inside.missing)
     return explicit ? refuse('git is not available') : skip('git is not available');
   if (!inside.ok || inside.stdout.trim() !== 'true') {
@@ -70,10 +79,10 @@ export async function readBaseVersion(
       : skip('not inside a git work tree');
   }
 
-  const tracked = await git(['ls-files', '--error-unmatch', '--', name], cwd);
+  const tracked = await runGit(['ls-files', '--error-unmatch', '--', name], cwd);
   if (!tracked.ok) return skip('the log file is not tracked by git');
 
-  const resolved = await git(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], cwd);
+  const resolved = await runGit(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], cwd);
   if (!resolved.ok) {
     if (explicit) {
       throw new UsageError(
@@ -84,7 +93,7 @@ export async function readBaseVersion(
   }
   let commit = resolved.stdout.trim();
   if (explicit) {
-    const base = await git(['merge-base', commit, 'HEAD'], cwd);
+    const base = await runGit(['merge-base', commit, 'HEAD'], cwd);
     if (!base.ok || base.stdout.trim() === '') {
       throw new UsageError(
         `--base: "${ref}" and HEAD have no common history here. In CI, fetch more history (for example with a full-depth checkout).`,
@@ -93,7 +102,7 @@ export async function readBaseVersion(
     commit = base.stdout.trim();
   }
 
-  const shown = await git(['show', `${commit}:./${name}`], cwd);
+  const shown = await runGit(['show', `${commit}:./${name}`], cwd);
   if (!shown.ok)
     return skip(`the log file does not exist at ${explicit ? `the merge base with ${ref}` : ref}`);
   return { kind: 'text', ref, commit, mergeBase: explicit, text: shown.stdout };
@@ -122,6 +131,7 @@ export async function changedPaths(file: string, source: ChangeSource): Promise<
     refuse(`"${source.ref}" is not a git ref`);
   }
 
+  const git = (args: string[], dir: string) => runGit(args, dir, GIT_ENV);
   const inside = await git(['rev-parse', '--is-inside-work-tree'], cwd);
   if (inside.missing) refuse('git is not available');
   if (!inside.ok || inside.stdout.trim() !== 'true') {

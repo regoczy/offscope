@@ -58,10 +58,9 @@ function parseYaml(text: string, mappingRoot: boolean): unknown {
   }
 }
 
-function versionOf(todos: readonly unknown[]): LenientVersion {
+function versionOf(items: readonly (LenientEntry | null)[]): LenientVersion {
   const entries = new Map<string, LenientEntry>();
-  for (const item of todos) {
-    const entry = lenientEntry(item);
+  for (const entry of items) {
     if (entry && !entries.has(entry.id)) entries.set(entry.id, entry);
   }
   return { entries };
@@ -75,7 +74,7 @@ export function readWholeVersion(text: string): LenientVersion | null {
   if (!Object.hasOwn(root, 'todos')) return null;
   const todos = root.todos;
   if (todos !== null && !Array.isArray(todos)) return null;
-  return versionOf(todos ?? []);
+  return versionOf((todos ?? []).map(lenientEntry));
 }
 
 /**
@@ -83,8 +82,11 @@ export function readWholeVersion(text: string): LenientVersion | null {
  * entries byte for byte, so each distinct entry text is parsed once.
  */
 export interface VersionCache {
-  /** An entry's lines to the list item they hold, or FAILED. */
-  items: Map<string, unknown>;
+  /**
+   * An entry's lines to the entry they hold (null: not an entry with an id), or FAILED. Versions
+   * that share an entry's text share its object, so a long history holds each distinct entry once.
+   */
+  items: Map<string, LenientEntry | null | typeof FAILED>;
   /** A version without its entries to whether it is a mapping whose `todos` is null. */
   skeletons: Map<string, boolean>;
 }
@@ -92,6 +94,8 @@ export interface VersionCache {
 export const newVersionCache = (): VersionCache => ({ items: new Map(), skeletons: new Map() });
 
 const TODOS_LINE = /^todos:[ \t]*(?:#.*)?\r?\n?$/;
+/** A top-level `todos` key in any spelling. */
+const TODOS_KEY = /^(?:todos|"todos"|'todos')[ \t]*:/;
 const NEUTRAL_LINE = /^[ \t]*(?:#.*)?\r?\n?$/;
 const ITEM_LINE = /^ *-(?:[ \t]|\r?\n?$)/;
 
@@ -126,6 +130,8 @@ function splitEntries(text: string): { skeleton: string; items: string[] } | nul
     else break;
   }
   if (items.length === 0) return null;
+  // A second `todos` key: the last one wins, which the pieces cannot tell.
+  if (lines.some((line, i) => i !== start && TODOS_KEY.test(line))) return null;
   const skeleton = [...lines.slice(0, start + 1), ...lines.slice(end)].join('');
   return { skeleton, items: items.map((item) => item.join('')) };
 }
@@ -148,12 +154,12 @@ function readByEntry(text: string, cache: VersionCache): LenientVersion | undefi
     cache.skeletons.set(split.skeleton, skeleton);
   }
   if (!skeleton) return undefined;
-  const todos: unknown[] = [];
+  const todos: (LenientEntry | null)[] = [];
   for (const piece of split.items) {
     let item = cache.items.get(piece);
     if (item === undefined) {
       const value = parseYaml(piece, false);
-      item = Array.isArray(value) && value.length === 1 ? (value[0] as unknown) : FAILED;
+      item = Array.isArray(value) && value.length === 1 ? lenientEntry(value[0]) : FAILED;
       cache.items.set(piece, item);
     }
     if (item === FAILED) return undefined;
@@ -187,8 +193,13 @@ export interface HistoryCommit extends CommitRef {
 export interface HistoryInput {
   /** The commits that changed the log file, oldest first (every parent before its children). */
   commits: readonly HistoryCommit[];
-  /** The text of each version key; null when its bytes are not UTF-8. */
-  texts: ReadonlyMap<string, string | null>;
+  /**
+   * Each version key, read with `readVersion` (one cache for the whole history, so versions share
+   * their unchanged entries); null when it cannot be read as a log (or is not UTF-8).
+   */
+  versions: ReadonlyMap<string, LenientVersion | null>;
+  /** Version keys whose content is not in the repository (a partial clone without the blob). */
+  missing?: ReadonlySet<string>;
   /** The version at HEAD; null when HEAD does not have the file (or there is no HEAD). */
   head: string | null;
   /** The entries of the log file as it is now (the working tree); null when it cannot be read. */
@@ -214,6 +225,9 @@ export interface History {
   commits: number;
   /** The number of commits whose version could not be read. */
   skipped: number;
+  /** The number of commits whose version is not in the repository (`HistoryInput.missing`). */
+  missing: number;
+  /** False for a shallow clone, or when versions are missing. */
   complete: boolean;
   /** Newest resolved first. */
   resolved: ResolvedEntry[];
@@ -246,15 +260,7 @@ interface Removal {
 }
 
 export function buildHistory(input: HistoryInput): History {
-  const parsed = new Map<string, LenientVersion | null>();
-  const cache = newVersionCache();
-  const read = (key: string): LenientVersion | null => {
-    if (!parsed.has(key)) {
-      const text = input.texts.get(key);
-      parsed.set(key, text === undefined || text === null ? null : readVersion(text, cache));
-    }
-    return parsed.get(key) ?? null;
-  };
+  const read = (key: string): LenientVersion | null => input.versions.get(key) ?? null;
   /** What an unreadable version stands for: the last readable state before it. */
   const standIn = new Map<string, LenientVersion>();
   const EMPTY: LenientVersion = { entries: new Map() };
@@ -267,6 +273,7 @@ export function buildHistory(input: HistoryInput): History {
   const loggedBy = new Map<string, HistoryCommit>();
   const removals = new Map<string, Removal>();
   let skipped = 0;
+  let missing = 0;
 
   input.commits.forEach((commit, order) => {
     // A parent without the file does not count for a merge; for other commits it means "empty".
@@ -278,7 +285,8 @@ export function buildHistory(input: HistoryInput): History {
 
     const own = commit.version === null ? EMPTY : read(commit.version);
     if (own === null) {
-      skipped += 1;
+      if (commit.version !== null && input.missing?.has(commit.version)) missing += 1;
+      else skipped += 1;
       if (commit.version !== null && !standIn.has(commit.version)) {
         standIn.set(commit.version, before);
       }
@@ -336,7 +344,8 @@ export function buildHistory(input: HistoryInput): History {
   return {
     commits: input.commits.length,
     skipped,
-    complete: input.complete,
+    missing,
+    complete: input.complete && missing === 0,
     resolved,
     lookup(id) {
       const logged = loggedBy.get(id);

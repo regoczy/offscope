@@ -22,21 +22,30 @@ export function locateLogFile(cwd: string, file: string | undefined): string {
   return found.path;
 }
 
-/** A path for output: relative to the working directory, with forward slashes. */
+/**
+ * A path for output: relative to the working directory, with forward slashes; the working
+ * directory itself is `.`.
+ */
 export function displayPath(cwd: string, path: string): string {
   const rel = relative(cwd, path);
-  return (rel === '' ? path : rel).split(sep).join('/');
+  return rel === '' ? '.' : rel.split(sep).join('/');
 }
 
 /**
  * A path given on the command line as a root-relative query path for `related`: relative to the
  * working directory, backslashes read as separators on every platform (paths in the log never
- * contain one), then made relative to the root with forward slashes. The root itself is `.`;
- * a path outside the root is null.
+ * contain one), then made relative to the root with forward slashes and spelled as the file system
+ * spells it (`spell`, for a path typed in another case on a case-insensitive file system). The
+ * root itself is `.`; a path outside the root is null.
  */
-export function queryPath(cwd: string, root: string, given: string): string | null {
+export function queryPath(
+  cwd: string,
+  root: string,
+  given: string,
+  spell: (path: string) => string = (path) => path,
+): string | null {
   const rel = relative(root, resolve(cwd, given.replace(/\\/g, '/')));
   if (rel === '') return ROOT_PATH;
   if (isAbsolute(rel) || rel === '..' || rel.startsWith(`..${sep}`)) return null;
-  return rel.split(sep).join('/');
+  return spell(rel.split(sep).join('/'));
 }

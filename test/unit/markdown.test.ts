@@ -118,7 +118,15 @@ describe('renderMarkdown', () => {
 });
 
 describe('the Resolved section', () => {
-  const info = { available: true, reason: null, commits: 4, skipped: 0, complete: true };
+  const info = {
+    available: true,
+    reason: null,
+    commits: 4,
+    skipped: 0,
+    missing: 0,
+    shallow: false,
+    complete: true,
+  };
   const base = { entries: [], hiddenDecisions: 0, showAllHint: 'x', empty: 'No open entries.' };
 
   it('is a summary and a table, with commit subjects and titles escaped', () => {
@@ -126,7 +134,7 @@ describe('the Resolved section', () => {
       ...base,
       history: {
         file: 'TODO.yaml',
-        info: { ...info, complete: false },
+        info: { ...info, shallow: true, complete: false },
         resolved: [
           resolvedEntry('TODO-2', {
             title: '| <img src=x> [link](http://x)',

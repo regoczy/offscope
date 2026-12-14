@@ -1,5 +1,5 @@
 // related through the built CLI: explicit paths, and the changed paths of temp git repositories.
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { runCli } from '../helpers/cli';
@@ -86,8 +86,30 @@ describe('offscope related <path>...', () => {
     ]);
   });
 
-  it('compares case-sensitively', async () => {
-    expect((await related(['Src/App/export.ts'], project())).ids).toEqual([]);
+  it('compares case-sensitively, but spells an existing path as the file system does', async () => {
+    const dir = project();
+    // A path in another case names the file only on a case-insensitive file system (Windows, macOS).
+    const insensitive = existsSync(join(dir, 'SRC'));
+    expect(await related(['Src/App/export.ts', 'DOCS'], dir)).toMatchObject(
+      insensitive
+        ? { paths: ['docs', 'src/app/export.ts'], ids: ['TODO-1', 'TODO-2', 'TODO-3', 'TODO-4'] }
+        : { paths: ['DOCS', 'Src/App/export.ts'], ids: [] },
+    );
+    // A path that does not exist (a deleted file) stays as given: it matches in its own case only.
+    expect(await related(['Src/app/gone.ts'], dir)).toMatchObject({
+      paths: ['Src/app/gone.ts'],
+      ids: [],
+    });
+    expect((await related(['src/app/gone.ts'], dir)).ids).toEqual(['TODO-2']);
+  });
+
+  it('refuses an empty path argument instead of reading it as the root', async () => {
+    const result = await runCli(['related', 'src/ab.ts', ''], project());
+    expect(result).toEqual({
+      code: 2,
+      stdout: '',
+      stderr: 'offscope: related: a path argument is empty.\n',
+    });
   });
 
   it('reads backslashes as separators, and paths relative to the working directory', async () => {

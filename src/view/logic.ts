@@ -90,9 +90,13 @@ function listParam<T extends string>(
   name: string,
   allowed?: readonly T[],
 ) {
-  const raw = params.get(name);
-  if (raw === null || raw === '') return [];
-  const values = raw.split(',').filter((v) => v !== '');
+  // A free label (`area`) may contain a comma: it is repeated (`area=a&area=b`), not joined.
+  const values = allowed
+    ? params
+        .getAll(name)
+        .flatMap((raw) => raw.split(','))
+        .filter((v) => v !== '')
+    : params.getAll(name).filter((v) => v !== '');
   const kept = allowed ? values.filter((v) => (allowed as readonly string[]).includes(v)) : values;
   return [...new Set(kept)] as T[];
 }
@@ -118,7 +122,8 @@ export function parseHash(hash: string): PageState {
 
 /**
  * The state as a URL hash, without the leading `#`; defaults are left out, so the initial state
- * is the empty string. An area that contains a comma cannot be kept and is dropped.
+ * is the empty string. The fixed vocabularies are comma-separated lists; `area`, a free label,
+ * is repeated once per value.
  */
 export function formatHash(state: PageState): string {
   const params = new URLSearchParams();
@@ -128,11 +133,11 @@ export function formatHash(state: PageState): string {
     ['status', state.status],
     ['type', state.type],
     ['severity', state.severity],
-    ['area', state.area.filter((a) => !a.includes(','))],
   ];
   for (const [name, values] of lists) {
     if (values.length > 0) params.set(name, values.join(','));
   }
+  for (const area of state.area) params.append('area', area);
   if (state.sort !== 'log') params.set('sort', state.sort);
   if (state.entry !== null) params.set('entry', state.entry);
   return params.toString();
@@ -264,8 +269,13 @@ export function facetOptions(
   else if (facet === 'type') values = TYPE_VALUES;
   else if (facet === 'severity') values = SEVERITY_VALUES;
   else {
+    // A selected area stays offered (with its count) on a tab that has none of it, so that an
+    // active filter is always visible and can be switched off.
     values = [
-      ...new Set(inTab.map((e) => e.area).filter((a): a is string => a !== undefined)),
+      ...new Set([
+        ...inTab.map((e) => e.area).filter((a): a is string => a !== undefined),
+        ...state.area,
+      ]),
     ].sort();
   }
   const pool = select(entries, state, facet);

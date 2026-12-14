@@ -9,6 +9,8 @@
   --muted: #5c5f66;
   --border: #e2e1dc;
   --border-strong: #c9c8c1;
+  /* The boundary of a control: at least 3:1 against --surface and --surface-2 (WCAG 1.4.11). */
+  --control-border: #8a8983;
   --accent: #2b59c3;
   --accent-soft: #e6edfb;
   --high: #b42318;
@@ -37,6 +39,7 @@
     --muted: #a0a4ad;
     --border: #2c2e35;
     --border-strong: #3d4049;
+    --control-border: #6b6e78;
     --accent: #8fb0ff;
     --accent-soft: #1f2a44;
     --high: #ff8f84;
@@ -133,6 +136,7 @@ h1 {
 
 .meta code {
   color: var(--text);
+  overflow-wrap: anywhere;
 }
 
 .note {
@@ -207,7 +211,7 @@ h1 {
 .search {
   width: 100%;
   padding: 0.6rem 0.85rem;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius);
   background: var(--surface);
 }
@@ -240,7 +244,7 @@ h1 {
   align-items: center;
   gap: 0.4rem;
   padding: 0.2rem 0.65rem;
-  border: 1px solid var(--border);
+  border: 1px solid var(--control-border);
   border-radius: 999px;
   background: var(--surface);
   font-size: 0.8125rem;
@@ -248,7 +252,7 @@ h1 {
 }
 
 .chip:hover {
-  border-color: var(--border-strong);
+  border-color: var(--muted);
 }
 
 .chip[aria-pressed='true'] {
@@ -267,8 +271,9 @@ h1 {
   color: inherit;
 }
 
+/* A value that would show nothing: muted, but still readable (4.5:1) and operable. */
 .chip-zero:not([aria-pressed='true']) {
-  opacity: 0.55;
+  color: var(--muted);
 }
 
 .results-bar {
@@ -290,7 +295,7 @@ h1 {
 
 .results-bar select {
   padding: 0.25rem 0.5rem;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control-border);
   border-radius: 6px;
   background: var(--surface);
 }
@@ -337,7 +342,8 @@ h1 {
 
 .entry > details > summary {
   display: grid;
-  grid-template-columns: 1rem 5.5rem minmax(0, 1fr) auto;
+  /* Ids up to about eleven characters line up; a longer id widens its own row. */
+  grid-template-columns: 1rem minmax(5.5rem, max-content) minmax(0, 1fr) auto;
   gap: 0.25rem 0.75rem;
   align-items: baseline;
   padding: 0.75rem 1rem 0.75rem 0.85rem;
@@ -494,7 +500,7 @@ h1 {
 
 .button {
   padding: 0.4rem 0.85rem;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control-border);
   border-radius: 8px;
   background: var(--surface-2);
   font-size: 0.875rem;
@@ -521,7 +527,7 @@ h1 {
   width: 100%;
   min-height: 10rem;
   padding: 0.6rem;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control-border);
   border-radius: 8px;
   background: var(--surface-2);
   font-family: var(--mono);

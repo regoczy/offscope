@@ -2,7 +2,7 @@
 # Add: `offscope add` · Fixed: `offscope resolve <id>` · After hand edits: `offscope check`
 # There is no "done" status: resolving an entry deletes it (git history is the record).
 version: 1
-next_id: 9
+next_id: 10
 todos:
   - id: TODO-1
     title: The bundled CLI is about 1 MB, mostly zod
@@ -60,27 +60,6 @@ todos:
     notes: >-
       Recommend "offscope add --from <file>" for Windows PowerShell in the guide.
     logged: 2026-12-13
-  - id: TODO-6
-    title: check --json writes non-ASCII characters raw, unlike the JSON of the S3 commands
-    type: improvement
-    status: open
-    severity: low
-    area: cli
-    files:
-      - src/commands/check.ts
-    finding: >-
-      list --json, related --json and schema write ASCII-only JSON (\uXXXX
-      escapes, src/render/text.ts asciiJson), but check --json still uses
-      JSON.stringify, so a non-ASCII directory or file name in "file" reaches
-      the console as raw UTF-8. Two JSON writers with different rules; a
-      consumer that reads check --json through a console with a legacy code page
-      gets a damaged path.
-    trigger: >-
-      R2, or the next change to check's output.
-    notes: >-
-      Use asciiJson in check's toJson output and extend the spec sentence under
-      "Exit codes and streams" to every --json output.
-    logged: 2026-12-14
   - id: TODO-7
     title: The HTML copy prompt names the CLI command before the guide defines it
     type: improvement
@@ -101,24 +80,25 @@ todos:
       Take the command wording from the guide text (one source), and keep the
       prompt working without the plugin.
     logged: 2026-12-14
-  - id: TODO-8
-    title: A long log file name in the HTML page header overflows a narrow window
+  - id: TODO-9
+    title: related treats a path whose directories above the root differ in case as outside on macOS
     type: bug
     status: open
     severity: low
-    area: view
+    area: cli
     files:
-      - src/view/style.css
+      - src/commands/paths.ts
     finding: >-
-      The page header shows the log file name in a <code> element that never
-      wraps. When the name is long - render --file with an absolute path on
-      another drive, for example - a 390 px window scrolls horizontally (the
-      document was 661 px wide), against the "readable on a narrow window"
-      requirement of the HTML view.
+      queryPath compares the part above the root with path.relative, which is
+      case-insensitive on Windows but not on macOS (posix rules on a
+      case-insensitive file system). An absolute path such as
+      /Users/me/Proj/src/a.ts, for a log in /Users/me/proj, is reported as
+      outside the directory of the log. R2-fix respells only the part below the
+      root.
     trigger: >-
-      R2, or the next change to the page header.
+      The S6 hook passes absolute paths from the session, or a report from a
+      macOS user.
     notes: >-
-      Give ".meta code" overflow-wrap: anywhere (the S5 tab note already has
-      it), and add a narrow width check with a long file name to the browser
-      verification.
+      Compare the real path of the longest existing prefix of the query with the
+      root's real path; unverified on macOS (no machine, CI has never run).
     logged: 2026-12-14

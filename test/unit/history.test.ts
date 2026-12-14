@@ -8,7 +8,7 @@ import {
   readVersion,
   readWholeVersion,
 } from '../../src/core/history';
-import type { HistoryCommit, HistoryInput } from '../../src/core/history';
+import type { HistoryCommit, HistoryInput, LenientVersion } from '../../src/core/history';
 import { describeResolved, historyNotes, medianDaysOpen } from '../../src/core/resolved';
 
 /** A log version with entries given as `TODO-1` or `TODO-1:title`. */
@@ -33,11 +33,12 @@ interface Step {
  * that is not among the steps lacks the file.
  */
 function input(steps: Step[], current: string | null = null, complete = true): HistoryInput {
-  const texts = new Map<string, string | null>();
+  const versions = new Map<string, LenientVersion | null>();
   const known = new Map<string, Step>();
+  const cache = newVersionCache();
   for (const step of steps) {
     known.set(step.hash, step);
-    if (step.text !== null) texts.set(step.hash, step.text);
+    if (step.text !== null) versions.set(step.hash, readVersion(step.text, cache));
   }
   const keyOf = (hash: string) => {
     const step = known.get(hash);
@@ -56,7 +57,7 @@ function input(steps: Step[], current: string | null = null, complete = true): H
   const currentText = current ?? last?.text ?? null;
   return {
     commits,
-    texts,
+    versions,
     head,
     current: currentText === null ? null : readVersion(currentText),
     complete,
@@ -236,14 +237,14 @@ describe('buildHistory', () => {
     expect(history.lookup('TODO-2').entry?.logged_by?.hash).toBe('a1');
   });
 
-  it('counts a version that is not UTF-8 as skipped', () => {
+  it('counts a version that could not be read (not UTF-8) as skipped', () => {
     const steps = input([
       { hash: 'a1', text: log('TODO-1') },
       { hash: 'b2', text: log() },
     ]);
-    const texts = new Map(steps.texts);
-    texts.set('b2', null);
-    const history = buildHistory({ ...steps, texts, current: readVersion(log()) });
+    const versions = new Map(steps.versions);
+    versions.set('b2', null);
+    const history = buildHistory({ ...steps, versions, current: readVersion(log()) });
     expect(history.skipped).toBe(1);
     expect(history.resolved).toEqual([]);
   });
@@ -312,6 +313,24 @@ describe('buildHistory', () => {
     ]);
   });
 
+  it('counts versions missing from a partial clone apart from unreadable ones', () => {
+    const steps = input([
+      { hash: 'a1', text: log('TODO-1', 'TODO-2') },
+      { hash: 'b2', text: log('TODO-2') },
+      { hash: 'c3', text: 'todos: [' },
+      { hash: 'd4', text: log() },
+    ]);
+    const versions = new Map(steps.versions);
+    versions.delete('a1');
+    versions.delete('b2');
+    const history = buildHistory({ ...steps, versions, missing: new Set(['a1', 'b2']) });
+    expect(history.missing).toBe(2);
+    expect(history.skipped).toBe(1);
+    expect(history.complete).toBe(false);
+    // Nothing is known before d4: no entry can be attributed to a commit whose version is missing.
+    expect(history.resolved).toEqual([]);
+  });
+
   it('counts the entries of the first commit of a shallow clone as logged there', () => {
     const steps = input(
       [
@@ -329,7 +348,7 @@ describe('buildHistory', () => {
   it('is empty without commits', () => {
     const history = buildHistory({
       commits: [],
-      texts: new Map(),
+      versions: new Map(),
       head: null,
       current: readVersion(log('TODO-1')),
       complete: true,
@@ -358,12 +377,25 @@ describe('helpers', () => {
     expect(describeResolved(of(null))).toBe('1 resolved');
   });
 
-  it('notes a shallow clone and skipped versions', () => {
-    const info = { available: true, reason: null, commits: 3, skipped: 0, complete: true };
+  it('notes a shallow clone, missing and skipped versions', () => {
+    const info = {
+      available: true,
+      reason: null,
+      commits: 3,
+      skipped: 0,
+      missing: 0,
+      shallow: false,
+      complete: true,
+    };
     expect(historyNotes(info, 'TODO.yaml')).toEqual([]);
-    expect(historyNotes({ ...info, complete: false, skipped: 2 }, 'TODO.yaml')).toEqual([
+    expect(
+      historyNotes({ ...info, shallow: true, complete: false, skipped: 2 }, 'TODO.yaml'),
+    ).toEqual([
       'This is a shallow clone: entries resolved before its oldest commit are missing, and entries of that commit count as logged there.',
       '2 versions of TODO.yaml could not be read as a log and were skipped.',
+    ]);
+    expect(historyNotes({ ...info, missing: 1, complete: false }, 'TODO.yaml')).toEqual([
+      '1 version of TODO.yaml is not in this partial clone and was not read (offscope does not fetch): entries resolved there are missing.',
     ]);
   });
 
@@ -415,6 +447,9 @@ describe('reading entry by entry', () => {
     ['an anchor in the header', 'x: &t T\ntodos:\n  - id: TODO-1\n    title: *t\n'],
     ['a second todos key after the list', `todos:\n${E1}todos: []\n`],
     ['a second todos key before the list', `todos: [{id: TODO-9}]\ntodos:\n${E1}`],
+    ['a second empty todos key after the list', `todos:\n${E1}todos:\n`],
+    ['a second, quoted todos key after the list', `todos:\n${E1}"todos": # none\n`],
+    ['two empty todos keys around the list', `todos:\n${E1}${E2}todos: ~\n`],
     ['a flow todos list', 'todos: [{id: TODO-1}]\n'],
     ['an empty todos', 'todos:\nversion: 1\n'],
     ['a document end marker', `todos:\n${E1}...\n`],

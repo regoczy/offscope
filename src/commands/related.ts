@@ -5,6 +5,7 @@
 import { show } from '../core/diagnostics';
 import { matchFiles } from '../core/match';
 import { UsageError } from '../io/errors';
+import { fileSystemSpelling } from '../io/discover';
 import { changedPaths } from '../io/git';
 import type { ChangeSource } from '../io/git';
 import { renderTable } from '../render/table';
@@ -33,6 +34,10 @@ export async function related(ctx: CommandContext, options: RelatedOptions): Pro
       : options.staged
         ? { kind: 'staged' }
         : null;
+  if (options.paths.some((path) => path === '')) {
+    // An unset variable (`related "$FILE"`) must not read as the root, which contains every path.
+    throw new UsageError('related: a path argument is empty.');
+  }
   if (options.paths.length === 0 && source === null) {
     throw new UsageError('related needs paths, --diff or --staged. Run "offscope related --help".');
   }
@@ -40,8 +45,9 @@ export async function related(ctx: CommandContext, options: RelatedOptions): Pro
   const { file, root, model } = loadLog(ctx, options.file);
   const queries = new Set<string>();
   const outside: string[] = [];
+  const spell = fileSystemSpelling(root);
   for (const given of options.paths) {
-    const path = queryPath(ctx.cwd, root, given);
+    const path = queryPath(ctx.cwd, root, given, spell);
     if (path === null) outside.push(given);
     else queries.add(path);
   }

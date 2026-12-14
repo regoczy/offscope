@@ -2,7 +2,7 @@
  * `offscope history`: the resolved entries, read from the git history of the log file
  * (docs/spec.md, "history"), and the history read that `render` and `view` share.
  */
-import { buildHistory, readVersion } from '../core/history';
+import { buildHistory, newVersionCache, readVersion } from '../core/history';
 import type { History, LenientVersion } from '../core/history';
 import { ANY_ID_PATTERN } from '../core/model';
 import type { HistoryInfo, LenientEntry } from '../core/resolved';
@@ -24,22 +24,32 @@ export async function readHistory(
   file: string,
   current: LenientVersion | null,
 ): Promise<HistoryRead> {
-  const git = await readGitHistory(file);
+  // Each version is parsed as git delivers it; only the entries are kept, never the bytes.
+  const versions = new Map<string, LenientVersion | null>();
+  const cache = newVersionCache();
+  const git = await readGitHistory(file, (blob, bytes) => {
+    const decoded = decodeUtf8(bytes);
+    versions.set(blob, decoded.encoding === null ? readVersion(decoded.text, cache) : null);
+  });
   if (!git.ok) {
     return {
       ok: false,
       reason: git.reason,
-      info: { available: false, reason: git.reason, commits: 0, skipped: 0, complete: true },
+      info: {
+        available: false,
+        reason: git.reason,
+        commits: 0,
+        skipped: 0,
+        missing: 0,
+        shallow: false,
+        complete: true,
+      },
     };
-  }
-  const texts = new Map<string, string | null>();
-  for (const [blob, bytes] of git.history.contents) {
-    const decoded = decodeUtf8(bytes);
-    texts.set(blob, decoded.encoding === null ? decoded.text : null);
   }
   const history = buildHistory({
     commits: git.history.commits,
-    texts,
+    versions,
+    missing: git.history.missing,
     head: git.history.head,
     current,
     complete: !git.history.shallow,
@@ -52,6 +62,8 @@ export async function readHistory(
       reason: null,
       commits: history.commits,
       skipped: history.skipped,
+      missing: history.missing,
+      shallow: git.history.shallow,
       complete: history.complete,
     },
   };

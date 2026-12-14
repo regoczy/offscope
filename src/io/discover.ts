@@ -60,6 +60,48 @@ export function findLogFile(start: string): FoundLog | null {
 }
 
 /**
+ * Returns a function that spells a root-relative path (forward slashes) as the file system does,
+ * when it names an existing file or directory in another case: on a case-insensitive file system,
+ * `SRC/a.ts` for `src/a.ts`. A path that does not exist, or whose spelling is not unique, is
+ * returned as given. Directory listings are cached for the lifetime of the function.
+ */
+export function fileSystemSpelling(root: string): (path: string) => string {
+  const cache = new Map<string, string[] | null>();
+  const names = (dir: string) => {
+    if (!cache.has(dir)) cache.set(dir, listDir(dir));
+    return cache.get(dir) ?? null;
+  };
+  return (path) => {
+    if (!exists(join(root, path))) return path;
+    const spelled: string[] = [];
+    let dir = root;
+    for (const segment of path.split('/')) {
+      const list = names(dir);
+      if (list === null) return path;
+      let name = segment;
+      if (!list.includes(segment)) {
+        const lower = segment.toLowerCase();
+        const variants = list.filter((n) => n.toLowerCase() === lower);
+        if (variants.length !== 1) return path;
+        name = variants[0] ?? segment;
+      }
+      spelled.push(name);
+      dir = join(dir, name);
+    }
+    return spelled.join('/');
+  };
+}
+
+function exists(path: string): boolean {
+  try {
+    statSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Returns a function that tells whether a root-relative path (forward slashes) exists, comparing
  * every segment with exact case so that Windows and Linux agree. Directory listings are cached
  * for the lifetime of the function.

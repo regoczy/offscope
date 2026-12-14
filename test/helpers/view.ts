@@ -91,7 +91,16 @@ export function withHistory(
 ): ViewModel {
   return {
     ...model,
-    history: { available: true, reason: null, commits: 12, skipped: 0, complete: true, ...info },
+    history: {
+      available: true,
+      reason: null,
+      commits: 12,
+      skipped: 0,
+      missing: 0,
+      shallow: false,
+      complete: true,
+      ...info,
+    },
     resolved,
   };
 }

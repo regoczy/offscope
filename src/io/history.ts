@@ -1,8 +1,9 @@
 /**
  * Reads the git history of the log file for src/core/history.ts: the commits that changed it, and
  * the file's version in each of them and in their parents. A handful of git processes whatever the
- * number of commits: one log per path the file had, and one `cat-file --batch` for every version.
- * Git always runs without a shell, with an argument array.
+ * number of commits: one log per path the file had, one `cat-file --batch` for the trees that
+ * name the versions, and one for the distinct versions. Git always runs without a shell, with an
+ * argument array, and never fetches from the network.
  */
 import { execFile, spawn } from 'node:child_process';
 import { realpathSync } from 'node:fs';
@@ -20,6 +21,12 @@ const GIT_OPTIONS = [
   'core.quotePath=false',
 ];
 
+/**
+ * Git must not fetch from the network: in a partial clone, reading an old version would download
+ * it from the remote (git 2.45 and later honour this; older versions ignore it).
+ */
+export const GIT_ENV: NodeJS.ProcessEnv = { ...process.env, GIT_NO_LAZY_FETCH: '1' };
+
 /** At most this many renames of the log file are followed back. */
 const MAX_RENAMES = 10;
 
@@ -34,7 +41,7 @@ function git(args: string[], cwd: string): Promise<GitResult> {
     execFile(
       'git',
       [...GIT_OPTIONS, ...args],
-      { cwd, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, windowsHide: true },
+      { cwd, env: GIT_ENV, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, windowsHide: true },
       (error, stdout) => {
         const missing = (error as NodeJS.ErrnoException | null)?.code === 'ENOENT';
         done({ ok: error === null, stdout, missing });
@@ -43,14 +50,17 @@ function git(args: string[], cwd: string): Promise<GitResult> {
   });
 }
 
+/** Receives the bytes of each distinct version (by blob id), once, as git delivers them. */
+export type BlobHandler = (blob: string, bytes: Uint8Array) => void;
+
 /** What src/core/history.ts needs, read from git. */
 export interface GitHistory {
   /** Oldest first. */
   commits: HistoryCommit[];
   /** Version key (`<commit>:<path>`) to blob id; absent when the file is not there. */
   blobs: Map<string, string>;
-  /** Blob id to its bytes. */
-  contents: Map<string, Uint8Array>;
+  /** Blob ids whose bytes are not in this repository (a partial clone). */
+  missing: Set<string>;
   /** The version key at HEAD, when HEAD has the file. */
   head: string | null;
   shallow: boolean;
@@ -154,68 +164,173 @@ async function logCommits(cwd: string, range: string[], path: string): Promise<L
   return records;
 }
 
-/** Reads the objects named `<commit>:<path>` with one `git cat-file --batch`. */
+/** One object of a `cat-file --batch` answer; null when git has no such object here. */
+interface BatchObject {
+  oid: string;
+  type: string;
+  content: Buffer;
+}
+
+/**
+ * Asks one `git cat-file --batch` for `requests` and hands each answer to `each`, in request
+ * order, as the output arrives: only the object being read is held in memory. Resolves to false
+ * when git failed.
+ */
 function catFile(
   cwd: string,
-  names: readonly string[],
-): Promise<{ blobs: Map<string, string>; contents: Map<string, Uint8Array> } | null> {
+  requests: readonly string[],
+  each: (index: number, object: BatchObject | null) => void,
+): Promise<boolean> {
   return new Promise((done) => {
     const child = spawn('git', [...GIT_OPTIONS, 'cat-file', '--batch'], {
       cwd,
+      env: GIT_ENV,
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'ignore'],
     });
-    const chunks: Buffer[] = [];
-    child.stdout.on('data', (chunk: Buffer) => chunks.push(chunk));
+    let chunks: Buffer[] = [];
+    let buffered = 0;
+    let index = 0;
+    /** The header of the object whose content is awaited. */
+    let header: { oid: string; type: string; length: number } | null = null;
+    let failed = false;
+    const flat = (): Buffer => {
+      const [only] = chunks;
+      const all = chunks.length === 1 && only ? only : Buffer.concat(chunks, buffered);
+      chunks = [all];
+      return all;
+    };
+    const consume = (n: number) => {
+      const rest = flat().subarray(n);
+      chunks = rest.length > 0 ? [rest] : [];
+      buffered = rest.length;
+    };
+    child.stdout.on('data', (chunk: Buffer) => {
+      chunks.push(chunk);
+      buffered += chunk.length;
+      for (;;) {
+        if (header === null) {
+          const all = flat();
+          const end = all.indexOf(0x0a);
+          if (end === -1) return;
+          const line = all.toString('utf8', 0, end);
+          consume(end + 1);
+          const match = /^([0-9a-f]+) (\w+) (\d+)$/.exec(line);
+          if (match) {
+            header = { oid: match[1] ?? '', type: match[2] ?? '', length: Number(match[3]) };
+          } else {
+            // "<request> missing" or "<request> ambiguous".
+            if (index < requests.length) each(index, null);
+            index += 1;
+          }
+          continue;
+        }
+        if (buffered < header.length + 1) return;
+        // A copy, so that the chunks it came from can be freed.
+        const content = Buffer.from(flat().subarray(0, header.length));
+        consume(header.length + 1);
+        if (index < requests.length) {
+          try {
+            each(index, { oid: header.oid, type: header.type, content });
+          } catch {
+            failed = true;
+          }
+        }
+        index += 1;
+        header = null;
+      }
+    });
     child.on('error', () => {
-      done(null);
+      done(false);
     });
     child.on('close', (code) => {
-      if (code !== 0) {
-        done(null);
-        return;
-      }
-      done(parseBatch(Buffer.concat(chunks), names));
+      done(code === 0 && !failed && index === requests.length);
     });
     child.stdin.on('error', () => {
       // The process ended early; 'close' reports it.
     });
-    child.stdin.end(names.map((n) => `${n}\n`).join(''));
+    child.stdin.end(requests.map((r) => `${r}\n`).join(''));
   });
 }
 
-/** Parses `cat-file --batch` output: per name a header line, then the content and a line feed. */
-function parseBatch(
-  output: Buffer,
-  names: readonly string[],
-): { blobs: Map<string, string>; contents: Map<string, Uint8Array> } | null {
-  const blobs = new Map<string, string>();
-  const contents = new Map<string, Uint8Array>();
+/** Splits a path into its directory (`''` for the top) and its last segment. */
+function splitPath(path: string): { dir: string; name: string } {
+  const slash = path.lastIndexOf('/');
+  return slash === -1
+    ? { dir: '', name: path }
+    : { dir: path.slice(0, slash), name: path.slice(slash + 1) };
+}
+
+/**
+ * The blob id of `name` in a tree object, or null when the tree has no file of that name (a
+ * directory or a submodule of that name is not the file). Tree entries are `<mode> <name>\0` and
+ * the raw object id, whose length follows from the tree's own id (SHA-1 or SHA-256).
+ */
+export function blobInTree(tree: Buffer, treeOid: string, name: string): string | null {
+  const hashLength = treeOid.length / 2;
+  const wanted = Buffer.from(name, 'utf8');
   let offset = 0;
-  for (const name of names) {
-    const end = output.indexOf(0x0a, offset);
-    if (end === -1) return null;
-    const header = output.toString('utf8', offset, end);
-    offset = end + 1;
-    const match = /^([0-9a-f]+) (\w+) (\d+)$/.exec(header);
-    if (!match) continue; // "<name> missing" or "ambiguous": the file is not there.
-    const [, id = '', type, size = '0'] = match;
-    const length = Number(size);
-    if (type === 'blob') {
-      blobs.set(name, id);
-      if (!contents.has(id)) contents.set(id, output.subarray(offset, offset + length));
+  while (offset < tree.length) {
+    const space = tree.indexOf(0x20, offset);
+    const nul = tree.indexOf(0, space + 1);
+    if (space === -1 || nul === -1) return null;
+    const mode = tree.toString('latin1', offset, space);
+    const hash = tree.subarray(nul + 1, nul + 1 + hashLength);
+    if (tree.subarray(space + 1, nul).equals(wanted)) {
+      return mode === '40000' || mode === '160000' ? null : hash.toString('hex');
     }
-    offset += length + 1;
+    offset = nul + 1 + hashLength;
   }
-  return { blobs, contents };
+  return null;
+}
+
+/**
+ * The versions named `<commit>:<path>`: the blob id of each; the bytes of each distinct blob are
+ * read once and handed to `onBlob` as they arrive. The ids come from the tree objects of the file's directory, so that a blob that is
+ * missing from a partial clone is told apart from a file that is not there: its id is known, its
+ * bytes are not (`missing`). Null when git failed.
+ */
+async function readVersions(
+  cwd: string,
+  names: readonly string[],
+  onBlob: BlobHandler,
+): Promise<{ blobs: Map<string, string>; missing: Set<string> } | null> {
+  const trees = new Map<string, { name: string; keys: string[] }>();
+  for (const key of names) {
+    const colon = key.indexOf(':');
+    const { dir, name } = splitPath(key.slice(colon + 1));
+    const tree = `${key.slice(0, colon)}:${dir}`;
+    const known = trees.get(tree);
+    if (known) known.keys.push(key);
+    else trees.set(tree, { name, keys: [key] });
+  }
+  const treeList = [...trees.values()];
+  const blobs = new Map<string, string>();
+  const treesRead = await catFile(cwd, [...trees.keys()], (index, object) => {
+    const tree = treeList[index];
+    if (!tree || object?.type !== 'tree') return;
+    const blob = blobInTree(object.content, object.oid, tree.name);
+    if (blob !== null) for (const key of tree.keys) blobs.set(key, blob);
+  });
+  if (!treesRead) return null;
+
+  const ids = [...new Set(blobs.values())];
+  const missing = new Set<string>();
+  const blobsRead = await catFile(cwd, ids, (index, object) => {
+    const id = ids[index] ?? '';
+    if (object === null) missing.add(id);
+    else if (object.type === 'blob') onBlob(id, object.content);
+  });
+  if (!blobsRead) return null;
+  return { blobs, missing };
 }
 
 /**
  * The history of the log file: the commits that changed it (following renames), oldest first,
- * and its versions. Fails only when git is missing or the file is not inside a work tree; a
+ * and the blob id of its versions (their bytes go to `onBlob`). Fails only when git is missing or the file is not inside a work tree; a
  * repository without commits, or a file that was never committed, has an empty history.
  */
-export async function readGitHistory(file: string): Promise<GitHistoryResult> {
+export async function readGitHistory(file: string, onBlob: BlobHandler): Promise<GitHistoryResult> {
   const real = realSpelling(file);
   const info = await git(
     [
@@ -237,7 +352,7 @@ export async function readGitHistory(file: string): Promise<GitHistoryResult> {
   const empty: GitHistory = {
     commits: [],
     blobs: new Map(),
-    contents: new Map(),
+    missing: new Set(),
     head: null,
     shallow: shallow === 'true',
   };
@@ -287,7 +402,7 @@ export async function readGitHistory(file: string): Promise<GitHistoryResult> {
   }
   const headKey = `${head}:${path}`;
   const names = [...new Set([headKey, ...planned.flatMap((p) => [p.own, ...p.parents])])];
-  const objects = await catFile(cwd, names);
+  const objects = await readVersions(cwd, names, onBlob);
   if (objects === null) return { ok: true, history: empty };
 
   // Versions are keyed by blob id: the same content is read once.
@@ -305,7 +420,7 @@ export async function readGitHistory(file: string): Promise<GitHistoryResult> {
     history: {
       commits,
       blobs: objects.blobs,
-      contents: objects.contents,
+      missing: objects.missing,
       head: key(headKey),
       shallow: shallow === 'true',
     },

@@ -155,6 +155,8 @@ clearButton.addEventListener('click', () => {
 });
 
 const tabNote = h('div', { class: 'tab-note' });
+/** The panel's heading, for the outline: h1 (the page), h2 (the tab), h3 (an entry's sections). */
+const panelHeading = h('h2', { class: 'visually-hidden' });
 const list = h('ol', { class: 'entries' });
 const emptyBox = h('div', { class: 'empty' });
 
@@ -174,6 +176,7 @@ const resultsBar = h(
 const panel = h(
   'div',
   { id: 'panel', role: 'tabpanel' },
+  panelHeading,
   tabNote,
   toolbar,
   resultsBar,
@@ -187,7 +190,7 @@ if (data.filtered) {
     h(
       'p',
       { class: 'note' },
-      `This page was rendered with filters: it shows ${String(entries.length)} of the log's ${String(data.model.counts.total)} entries.`,
+      `This page was rendered with filters: it shows ${String(data.model.entries.length)} of the log's ${String(data.model.counts.total)} entries${data.model.resolved === undefined ? '' : ', and only the resolved entries that pass the same filters'}.`,
     ),
   );
 }
@@ -489,6 +492,7 @@ function renderTabs() {
     );
   }
   document.getElementById('panel')?.setAttribute('aria-labelledby', `tab-${state.tab}`);
+  panelHeading.textContent = TAB_LABELS[state.tab];
 }
 
 function renderFacets() {

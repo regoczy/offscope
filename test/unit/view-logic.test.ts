@@ -59,7 +59,7 @@ describe('hash state', () => {
       status: ['blocked'],
       type: ['bug', 'improvement'],
       severity: ['high'],
-      area: ['web', 'api tools', cp(0xe9)],
+      area: ['web', 'api tools', 'api,v2', cp(0xe9)],
       sort: 'newest',
       entry: 'TODO-12',
     });
@@ -75,8 +75,12 @@ describe('hash state', () => {
     expect(parseHash('#%E0%A4%A')).toEqual(initialState());
   });
 
-  it('drops an area with a comma, which the list form cannot hold', () => {
-    expect(formatHash(state({ area: ['a,b', 'web'] }))).toBe('area=web');
+  it('repeats the area, which may contain a comma, and lists the fixed values', () => {
+    expect(formatHash(state({ type: ['bug', 'improvement'], area: ['api,v2', 'web'] }))).toBe(
+      'type=bug%2Cimprovement&area=api%2Cv2&area=web',
+    );
+    expect(parseHash('#area=api,v2&area=web&area=').area).toEqual(['api,v2', 'web']);
+    expect(parseHash('#type=bug&type=improvement,bug').type).toEqual(['bug', 'improvement']);
   });
 });
 
@@ -158,6 +162,18 @@ describe('tabs and facets', () => {
       { value: 'tooling', count: 1, selected: false },
     ]);
     expect(facetOptions(ENTRIES, state({ tab: 'decisions' }), 'status')).toEqual([]);
+  });
+
+  it('keeps offering a selected area on a tab that has none of it, so it can be switched off', () => {
+    const onDecisions = state({ tab: 'decisions', area: ['web'] });
+    expect(visibleEntries(ENTRIES, onDecisions)).toEqual([]);
+    expect(facetOptions(ENTRIES, onDecisions, 'area')).toEqual([
+      { value: 'tooling', count: 1, selected: false },
+      { value: 'web', count: 0, selected: true },
+    ]);
+    expect(facetOptions(ENTRIES, state({ tab: 'resolved', area: ['web'] }), 'area')).toEqual([
+      { value: 'web', count: 0, selected: true },
+    ]);
   });
 
   it('toggles values and clears filters but keeps tab and sort', () => {
