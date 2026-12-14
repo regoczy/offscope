@@ -20,6 +20,8 @@
   --blocked: #8a4b00;
   --blocked-soft: #fff4e0;
   --missing: #b42318;
+  --resolved: #1f7a4d;
+  --resolved-soft: #e5f4ec;
   --radius: 10px;
   --mono: ui-monospace, 'SF Mono', 'Cascadia Mono', 'Segoe UI Mono', Menlo, Consolas, monospace;
   --sans:
@@ -46,6 +48,8 @@
     --blocked: #f2b85b;
     --blocked-soft: #36291a;
     --missing: #ff8f84;
+    --resolved: #6fd3a0;
+    --resolved-soft: #17301f;
   }
 }
 
@@ -161,6 +165,7 @@ h1 {
   background: none;
   color: var(--muted);
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -523,6 +528,41 @@ h1 {
   font-size: 0.8125rem;
 }
 
+/* Resolved tab */
+
+.tab-note {
+  margin-bottom: 1rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.tab-note p {
+  margin: 0 0 0.25rem;
+}
+
+.tab-note .warning {
+  color: var(--blocked);
+}
+
+.badge.resolved {
+  background: var(--resolved-soft);
+  color: var(--resolved);
+  font-variant-numeric: tabular-nums;
+}
+
+.entry.status-resolved {
+  border-left-color: var(--resolved);
+}
+
+.commit {
+  overflow-wrap: anywhere;
+}
+
+.commit code {
+  color: var(--muted);
+}
+
 .empty {
   padding: 2.5rem 1rem;
   border: 1px dashed var(--border-strong);
@@ -555,6 +595,14 @@ kbd {
 @media (max-width: 40rem) {
   body {
     padding: 1.5rem 1rem 3rem;
+  }
+
+  .tabs {
+    gap: 0;
+  }
+
+  .tab {
+    padding: 0.6rem 0.55rem;
   }
 
   h1 {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { codeSpan, markdownInline, markdownText, renderMarkdown } from '../../src/render/markdown';
 import type { ViewEntry } from '../../src/render/model';
+import { resolvedEntry } from '../helpers/view';
 
 const cp = (...codes: number[]) => String.fromCodePoint(...codes);
 
@@ -113,5 +114,50 @@ describe('renderMarkdown', () => {
     });
     expect(md).not.toContain('## Open work');
     expect(md).toContain('0 open, 1 wontfix.');
+  });
+});
+
+describe('the Resolved section', () => {
+  const info = { available: true, reason: null, commits: 4, skipped: 0, complete: true };
+  const base = { entries: [], hiddenDecisions: 0, showAllHint: 'x', empty: 'No open entries.' };
+
+  it('is a summary and a table, with commit subjects and titles escaped', () => {
+    const md = renderMarkdown({
+      ...base,
+      history: {
+        file: 'TODO.yaml',
+        info: { ...info, complete: false },
+        resolved: [
+          resolvedEntry('TODO-2', {
+            title: '| <img src=x> [link](http://x)',
+            resolved_by: {
+              hash: 'a'.repeat(40),
+              short: 'aaaaaaa',
+              date: '2026-11-10',
+              subject: `fix: *all* | the \`things\` ${cp(0x1b)}`,
+            },
+          }),
+          resolvedEntry('TODO-1', { title: undefined, days_open: null }),
+        ],
+      },
+    });
+    expect(md).toBe(`# Out-of-scope findings
+
+No open entries.
+
+## Resolved
+
+2 resolved, median 9 days open. This is a shallow clone: entries resolved before its oldest commit are missing, and entries of that commit count as logged there.
+
+| ID | Resolved | Days open | Commit | Title |
+| --- | --- | --- | --- | --- |
+| TODO-2 | 2026-11-10 | 9 | \`aaaaaaa\` fix: \\*all\\* \\| the \\\`things\\\` \\\\u001b | \\| \\<img src=x\\> \\[link\\](http://x) |
+| TODO-1 | 2026-11-10 | \\- | \`0001aaa\` fix TODO-1 | (no title) |
+`);
+  });
+
+  it('says when nothing was resolved', () => {
+    const md = renderMarkdown({ ...base, history: { file: 'TODO.yaml', info, resolved: [] } });
+    expect(md).toContain('## Resolved\n\nNo resolved entries in the git history.\n');
   });
 });

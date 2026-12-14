@@ -5,9 +5,10 @@
  *
  * Bundled for the browser: import only types from modules that load zod (core/model).
  */
-import { selectEntries } from '../core/filter';
+import { selectEntries, selectResolved } from '../core/filter';
 import type { EntryFilter } from '../core/filter';
 import type { EntryType, Severity, Status } from '../core/model';
+import type { ResolvedEntry } from '../core/resolved';
 import type { ViewEntry, ViewModel } from '../render/model';
 
 /** What the page embeds as JSON. */
@@ -20,7 +21,14 @@ export interface PageData {
   filtered: boolean;
 }
 
-export type Tab = 'open' | 'decisions';
+export type Tab = 'open' | 'decisions' | 'resolved';
+
+/** An entry of the page: of the log (open work, decisions), or resolved (from git history). */
+export type PageEntry = ViewEntry | ResolvedEntry;
+
+export function isResolved(entry: PageEntry): entry is ResolvedEntry {
+  return 'resolved_by' in entry;
+}
 export type SortKey = 'log' | 'severity' | 'newest' | 'oldest' | 'area';
 export type Facet = 'status' | 'type' | 'severity' | 'area';
 
@@ -36,7 +44,7 @@ export interface PageState {
   entry: string | null;
 }
 
-export const TABS: readonly Tab[] = ['open', 'decisions'];
+export const TABS: readonly Tab[] = ['open', 'decisions', 'resolved'];
 /** The statuses of the open work; the decisions tab holds the `wontfix` entries. */
 export const OPEN_STATUSES: readonly Status[] = ['open', 'blocked'];
 export const TYPE_VALUES: readonly EntryType[] = ['bug', 'improvement'];
@@ -50,6 +58,17 @@ export const SORT_LABELS: Readonly<Record<SortKey, string>> = {
   oldest: 'Oldest first',
   area: 'Area',
 };
+
+/** The label of a sort order on a tab: the Resolved tab's list order is newest resolved first. */
+export function sortLabel(key: SortKey, tab: Tab): string {
+  if (tab !== 'resolved') return SORT_LABELS[key];
+  const resolvedLabels: Partial<Record<SortKey, string>> = {
+    log: 'Newest resolved',
+    newest: 'Newest logged',
+    oldest: 'Oldest logged',
+  };
+  return resolvedLabels[key] ?? SORT_LABELS[key];
+}
 
 export function initialState(): PageState {
   return {
@@ -124,25 +143,27 @@ export function fold(text: string): string {
   return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 }
 
-/** The text search looks in. */
-function haystack(entry: ViewEntry): string {
+/** The text search looks in; for a resolved entry also the resolving commit. */
+function haystack(entry: PageEntry): string {
+  const commit = isResolved(entry) ? [entry.resolved_by.short, entry.resolved_by.subject] : [];
   return fold(
     [
       entry.id,
-      entry.title,
-      entry.area,
-      ...entry.files,
-      entry.finding,
-      entry.trigger,
+      entry.title ?? '',
+      entry.area ?? '',
+      ...(entry.files ?? []),
+      entry.finding ?? '',
+      entry.trigger ?? '',
       entry.notes ?? '',
       entry.blocked_reason ?? '',
       entry.resolution ?? '',
+      ...commit,
     ].join('\n'),
   );
 }
 
 /** Whether every whitespace-separated term of the query occurs in the entry. */
-export function matchesQuery(entry: ViewEntry, query: string): boolean {
+export function matchesQuery(entry: PageEntry, query: string): boolean {
   const terms = fold(query)
     .split(/\s+/)
     .filter((t) => t !== '');
@@ -151,7 +172,8 @@ export function matchesQuery(entry: ViewEntry, query: string): boolean {
   return terms.every((term) => text.includes(term));
 }
 
-export function tabOf(entry: { status: Status }): Tab {
+export function tabOf(entry: PageEntry): Tab {
+  if (isResolved(entry)) return 'resolved';
   return entry.status === 'wontfix' ? 'decisions' : 'open';
 }
 
@@ -171,23 +193,42 @@ function filterFor(state: PageState, without?: Facet): EntryFilter {
   };
 }
 
-function select(entries: readonly ViewEntry[], state: PageState, without?: Facet): ViewEntry[] {
-  return selectEntries(entries, filterFor(state, without)).entries.filter((e) =>
-    matchesQuery(e, state.query),
-  );
+function select(entries: readonly PageEntry[], state: PageState, without?: Facet): PageEntry[] {
+  const filter = filterFor(state, without);
+  const inTab = tabEntries(entries, state.tab);
+  // Resolved entries have no status now; the other facets look at their last content.
+  const picked: PageEntry[] =
+    state.tab === 'resolved'
+      ? selectResolved(inTab.filter(isResolved), filter)
+      : selectEntries(
+          inTab.filter((e): e is ViewEntry => !isResolved(e)),
+          filter,
+        ).entries;
+  return picked.filter((e) => matchesQuery(e, state.query));
 }
 
-const SEVERITY_RANK: Readonly<Record<Severity, number>> = { high: 0, medium: 1, low: 2 };
+const SEVERITY_RANK: Readonly<Record<string, number>> = { high: 0, medium: 1, low: 2 };
+/** An old version's entry may lack a severity or have another one: it sorts last. */
+const rank = (severity: string | undefined) =>
+  (severity === undefined ? undefined : SEVERITY_RANK[severity]) ?? 3;
+const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
-/** Sorts a copy; ties keep the order of the input (the log). */
-export function sortEntries(entries: readonly ViewEntry[], sort: SortKey): ViewEntry[] {
+/**
+ * Sorts a copy; ties keep the order of the input (the log, or for resolved entries newest
+ * resolved first). Entries without a date or an area sort last.
+ */
+export function sortEntries<E extends PageEntry>(entries: readonly E[], sort: SortKey): E[] {
   const indexed = entries.map((entry, index) => ({ entry, index }));
-  const compare: Record<SortKey, (a: ViewEntry, b: ViewEntry) => number> = {
+  const missingLast = (a: string | undefined, b: string | undefined, direction: number) =>
+    a === undefined || b === undefined
+      ? Number(a === undefined) - Number(b === undefined)
+      : direction * order(a, b);
+  const compare: Record<SortKey, (a: E, b: E) => number> = {
     log: () => 0,
-    severity: (a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity],
-    newest: (a, b) => (a.logged < b.logged ? 1 : a.logged > b.logged ? -1 : 0),
-    oldest: (a, b) => (a.logged < b.logged ? -1 : a.logged > b.logged ? 1 : 0),
-    area: (a, b) => (a.area < b.area ? -1 : a.area > b.area ? 1 : 0),
+    severity: (a, b) => rank(a.severity) - rank(b.severity),
+    newest: (a, b) => missingLast(a.logged, b.logged, -1),
+    oldest: (a, b) => missingLast(a.logged, b.logged, 1),
+    area: (a, b) => missingLast(a.area, b.area, 1),
   };
   return indexed
     .sort((a, b) => compare[sort](a.entry, b.entry) || a.index - b.index)
@@ -195,12 +236,12 @@ export function sortEntries(entries: readonly ViewEntry[], sort: SortKey): ViewE
 }
 
 /** The entries the page shows for the state, sorted. */
-export function visibleEntries(entries: readonly ViewEntry[], state: PageState): ViewEntry[] {
+export function visibleEntries(entries: readonly PageEntry[], state: PageState): PageEntry[] {
   return sortEntries(select(entries, state), state.sort);
 }
 
 /** The entries of a tab, without any filter. */
-export function tabEntries(entries: readonly ViewEntry[], tab: Tab): ViewEntry[] {
+export function tabEntries(entries: readonly PageEntry[], tab: Tab): PageEntry[] {
   return entries.filter((e) => tabOf(e) === tab);
 }
 
@@ -213,7 +254,7 @@ export interface FacetOption {
 
 /** The values a facet offers in the current tab, with live counts. */
 export function facetOptions(
-  entries: readonly ViewEntry[],
+  entries: readonly PageEntry[],
   state: PageState,
   facet: Facet,
 ): FacetOption[] {
@@ -222,7 +263,11 @@ export function facetOptions(
   if (facet === 'status') values = state.tab === 'open' ? OPEN_STATUSES : [];
   else if (facet === 'type') values = TYPE_VALUES;
   else if (facet === 'severity') values = SEVERITY_VALUES;
-  else values = [...new Set(inTab.map((e) => e.area))].sort();
+  else {
+    values = [
+      ...new Set(inTab.map((e) => e.area).filter((a): a is string => a !== undefined)),
+    ].sort();
+  }
   const pool = select(entries, state, facet);
   const selected: readonly string[] = state[facet];
   return values.map((value) => ({
@@ -260,7 +305,7 @@ export function toggle(state: PageState, facet: Facet, value: string): PageState
  * Null when the entry is not on the page.
  */
 export function revealEntry(
-  entries: readonly ViewEntry[],
+  entries: readonly PageEntry[],
   state: PageState,
   id: string,
 ): PageState | null {

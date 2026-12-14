@@ -9,11 +9,13 @@ import { fileKey, preparePrivateDirectory, userDirectory } from '../io/userdir';
 import type { CommandContext, CommandOptions } from './context';
 import { displayPath } from './paths';
 import { loadLog } from './read';
-import { htmlPage } from './render';
+import { historyModel, htmlPage } from './render';
 
 export interface ViewOptions extends CommandOptions {
   output?: string | undefined;
   open: boolean;
+  /** Read the resolved entries from git history (best effort); false with `--no-history`. */
+  history: boolean;
 }
 
 /** A file-name-safe form of the log directory's name. */
@@ -35,7 +37,8 @@ export function viewPath(logFile: string, root: string): string {
 
 export async function view(ctx: CommandContext, options: ViewOptions): Promise<number> {
   const loaded = loadLog(ctx, options.file);
-  const html = htmlPage(loaded, loaded.model.entries, false);
+  const history = await historyModel(loaded, options.history, false, 'view');
+  const html = htmlPage(loaded, loaded.model.entries, false, history);
   let path: string;
   if (options.output === undefined) {
     path = viewPath(loaded.file, loaded.root);

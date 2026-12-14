@@ -2,7 +2,7 @@
 # Add: `offscope add` · Fixed: `offscope resolve <id>` · After hand edits: `offscope check`
 # There is no "done" status: resolving an entry deletes it (git history is the record).
 version: 1
-next_id: 8
+next_id: 9
 todos:
   - id: TODO-1
     title: The bundled CLI is about 1 MB, mostly zod
@@ -100,4 +100,25 @@ todos:
     notes: >-
       Take the command wording from the guide text (one source), and keep the
       prompt working without the plugin.
+    logged: 2026-12-14
+  - id: TODO-8
+    title: A long log file name in the HTML page header overflows a narrow window
+    type: bug
+    status: open
+    severity: low
+    area: view
+    files:
+      - src/view/style.css
+    finding: >-
+      The page header shows the log file name in a <code> element that never
+      wraps. When the name is long - render --file with an absolute path on
+      another drive, for example - a 390 px window scrolls horizontally (the
+      document was 661 px wide), against the "readable on a narrow window"
+      requirement of the HTML view.
+    trigger: >-
+      R2, or the next change to the page header.
+    notes: >-
+      Give ".meta code" overflow-wrap: anywhere (the S5 tab note already has
+      it), and add a narrow width check with a long file name to the browser
+      verification.
     logged: 2026-12-14

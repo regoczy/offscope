@@ -6,7 +6,14 @@ import { describe, expect, it } from 'vitest';
 import type { ViewEntry, ViewModel } from '../../src/render/model';
 import { contentSecurityPolicy, embeddedJson, escapeHtml, renderHtml } from '../../src/render/html';
 import type { PageData } from '../../src/view/logic';
-import { blocked, viewEntry, viewModel, wontfix } from '../helpers/view';
+import {
+  blocked,
+  resolvedEntry,
+  viewEntry,
+  viewModel,
+  withHistory,
+  wontfix,
+} from '../helpers/view';
 
 const cp = (...codes: number[]) => String.fromCodePoint(...codes);
 
@@ -342,5 +349,177 @@ describe('the page', () => {
     sort.dispatchEvent(new dom.window.Event('change'));
     expect(visibleIds(doc)).toEqual(['TODO-1', 'TODO-4', 'TODO-2']);
     expect(dom.window.location.hash).toBe('#sort=severity');
+  });
+});
+
+describe('the Resolved tab', () => {
+  const HISTORY = withHistory(REALISTIC, [
+    resolvedEntry('TODO-7', {
+      title: 'Totals were rounded twice',
+      severity: 'high',
+      area: 'api',
+      resolved: '2026-11-20',
+      days_open: 4,
+      blocked_by: ['TODO-1'],
+      status: 'blocked',
+    }),
+    resolvedEntry('TODO-5', { type: 'improvement', days_open: 20 }),
+    resolvedEntry('TODO-6', {
+      severity: undefined,
+      type: undefined,
+      area: undefined,
+      days_open: null,
+    }),
+  ]);
+
+  it('is a third tab with a summary; without history the page has none', () => {
+    const { doc } = load(page(HISTORY));
+    expect($(doc, '#tab-resolved').textContent).toBe('Resolved3');
+    $(doc, '#tab-resolved').click();
+    expect(visibleIds(doc)).toEqual(['TODO-7', 'TODO-5', 'TODO-6']);
+    expect($(doc, '.result-text').textContent).toBe('3 resolved entries');
+    expect($(doc, '.tab-note').textContent).toBe(
+      '3 resolved, median 12 days open. Read from 12 commits that changed TODO.yaml.',
+    );
+    expect($(doc, '#entry-TODO-7 .badges').textContent).toBe('resolved 2026-11-20highbugapi');
+
+    const plain = load(page(REALISTIC), { hash: '#tab=resolved' }).doc;
+    expect(plain.querySelector('#tab-resolved')).toBeNull();
+    expect($(plain, '#tab-open').getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('shows when and by which commits, and the original text, without a copy button', () => {
+    const { doc } = load(page(HISTORY), { hash: '#tab=resolved&entry=TODO-7' });
+    expect(($(doc, '#entry-TODO-7 details') as HTMLDetailsElement).open).toBe(true);
+    const facts = [...doc.querySelectorAll('#entry-TODO-7 dt')].map((d) => d.textContent);
+    expect(facts).toEqual([
+      'Resolved',
+      'Resolved by',
+      'Logged',
+      'Logged by',
+      'Last status',
+      'Blocked by',
+      'Files',
+    ]);
+    const item = $(doc, '#entry-TODO-7');
+    expect(item.textContent).toContain('2026-11-20 (after 4 days)');
+    expect(item.textContent).toContain('0007aaa fix TODO-7');
+    expect(item.textContent).toContain('It was off.');
+    expect(item.querySelector('.button')).toBeNull();
+    // A blocker that is still in the log is a link to it.
+    $(doc, '#entry-TODO-7 a.idlink').click();
+    expect($(doc, '#tab-open').getAttribute('aria-selected')).toBe('true');
+    expect(($(doc, '#entry-TODO-1 details') as HTMLDetailsElement).open).toBe(true);
+  });
+
+  it('searches the commit and filters by type, severity and area, with no status chips', () => {
+    const { dom, doc } = load(page(HISTORY), { hash: '#tab=resolved' });
+    expect(doc.querySelector('[data-key^="status:"]')).toBeNull();
+    expect([...doc.querySelectorAll('[data-key^="area:"]')].map((c) => c.textContent)).toEqual([
+      'api1',
+      'web1',
+    ]);
+    const search = $(doc, '#search') as HTMLInputElement;
+    search.value = '0005aaa';
+    search.dispatchEvent(new dom.window.Event('input'));
+    expect(visibleIds(doc)).toEqual(['TODO-5']);
+    search.value = '';
+    search.dispatchEvent(new dom.window.Event('input'));
+    $(doc, '[data-key="severity:high"]').click();
+    expect(visibleIds(doc)).toEqual(['TODO-7']);
+    expect(dom.window.location.hash).toBe('#tab=resolved&severity=high');
+  });
+
+  it('sorts, with the labels of the tab', () => {
+    const { dom, doc } = load(page(HISTORY), { hash: '#tab=resolved' });
+    const sort = $(doc, '#sort') as HTMLSelectElement;
+    expect(sort.options[0]?.textContent).toBe('Newest resolved');
+    sort.value = 'severity';
+    sort.dispatchEvent(new dom.window.Event('change'));
+    expect(visibleIds(doc)).toEqual(['TODO-7', 'TODO-5', 'TODO-6']);
+    sort.value = 'area';
+    sort.dispatchEvent(new dom.window.Event('change'));
+    expect(visibleIds(doc)).toEqual(['TODO-7', 'TODO-5', 'TODO-6']);
+    $(doc, '#tab-open').click();
+    expect(sort.options[0]?.textContent).toBe('Log order');
+  });
+
+  it('cycles through three tabs with the arrow keys', () => {
+    const { dom, doc } = load(page(HISTORY), { hash: '#tab=decisions' });
+    const key = (k: string) =>
+      doc.activeElement?.dispatchEvent(
+        new dom.window.KeyboardEvent('keydown', { key: k, bubbles: true }),
+      );
+    $(doc, '#tab-decisions').focus();
+    key('ArrowRight');
+    expect(doc.activeElement?.id).toBe('tab-resolved');
+    key('ArrowRight');
+    expect(doc.activeElement?.id).toBe('tab-open');
+    key('ArrowLeft');
+    expect(doc.activeElement?.id).toBe('tab-resolved');
+  });
+
+  it('notes a shallow clone and skipped versions', () => {
+    const { doc } = load(
+      page(withHistory(REALISTIC, [resolvedEntry('TODO-5')], { complete: false, skipped: 1 })),
+      {
+        hash: '#tab=resolved',
+      },
+    );
+    expect([...doc.querySelectorAll('.tab-note .warning')].map((p) => p.textContent)).toEqual([
+      'This is a shallow clone: entries resolved before its oldest commit are missing, and entries of that commit count as logged there.',
+      '1 version of TODO.yaml could not be read as a log and was skipped.',
+    ]);
+  });
+
+  it('explains an empty tab: nothing resolved, never committed, no git', () => {
+    const empty = load(page(withHistory(REALISTIC, [])), { hash: '#tab=resolved' }).doc;
+    expect($(empty, '.empty').textContent).toBe(
+      'No resolved entries.Resolving an entry deletes it from the log; the commit that does so appears here.',
+    );
+    expect($(empty, '.toolbar').hidden).toBe(true);
+    const never = load(page(withHistory(REALISTIC, [], { commits: 0 })), {
+      hash: '#tab=resolved',
+    }).doc;
+    expect($(never, '.empty').textContent).toContain('TODO.yaml has not been committed yet.');
+    const noGit = withHistory(REALISTIC, [], {
+      available: false,
+      reason: 'the log file is not inside a git work tree',
+    });
+    const doc = load(page(noGit), { hash: '#tab=resolved' }).doc;
+    expect($(doc, '.tab-note').hidden).toBe(true);
+    expect($(doc, '.empty').textContent).toBe(
+      'No git history.Resolved entries are read from the git history of TODO.yaml, which is not available here: the log file is not inside a git work tree.',
+    );
+  });
+
+  it('puts hostile commit subjects and resolved text into the page as text only', () => {
+    const hostile = '</script><img src=x onerror=alert(1)><!-- &amp;';
+    const model = withHistory(viewModel([]), [
+      resolvedEntry('TODO-9', {
+        title: hostile,
+        area: '"><svg onload=alert(2)>',
+        severity: '<b>x</b>',
+        resolved_by: {
+          hash: 'c'.repeat(40),
+          short: 'ccccccc',
+          date: '2026-11-10',
+          subject: `${hostile} ${cp(0x202e)}evil`,
+        },
+      }),
+    ]);
+    const html = page(model);
+    expect(html.match(/<\/script>/g)).toHaveLength(2);
+    const { doc, errors } = load(html, { hash: '#tab=resolved&entry=TODO-9' });
+    expect(errors).toEqual([]);
+    expect(doc.querySelector('img, svg, b')).toBeNull();
+    for (const el of doc.querySelectorAll('*')) {
+      for (const attr of el.attributes) expect(attr.name).not.toMatch(/^on/i);
+    }
+    expect($(doc, '#entry-TODO-9 .entry-title').textContent).toBe(hostile);
+    expect($(doc, '#entry-TODO-9 .commit').textContent).toBe(
+      `ccccccc ${hostile} ${cp(0x202e)}evil`,
+    );
+    expect($(doc, '#entry-TODO-9 .commit span').getAttribute('dir')).toBe('auto');
   });
 });

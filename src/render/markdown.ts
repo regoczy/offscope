@@ -3,6 +3,8 @@
  * issue. Entry text is untrusted: it is escaped so that it renders as the text it is, never as
  * markup – no links, images, HTML, tables or headings can come from an entry.
  */
+import { describeResolved, historyNotes } from '../core/resolved';
+import type { HistoryInfo, ResolvedEntry } from '../core/resolved';
 import type { ViewEntry } from './model';
 import { countStatuses, describeCounts, plural, terminalText } from './text';
 
@@ -14,6 +16,8 @@ export interface MarkdownInput {
   showAllHint: string;
   /** The sentence used when there are no entries, such as `No open entries.` */
   empty: string;
+  /** With `--history`: the resolved entries, as a section of their own. */
+  history?: { file: string; info: HistoryInfo; resolved: readonly ResolvedEntry[] } | undefined;
 }
 
 /** Characters with inline meaning in CommonMark or GitHub Flavored Markdown. */
@@ -99,6 +103,33 @@ function details(e: ViewEntry): string {
   return [`### ${e.id}: ${markdownInline(e.title)}`, facts.join('\n'), ...paragraphs].join('\n\n');
 }
 
+/** The Resolved section: a summary and a table, no detail sections. */
+function resolvedSection(history: NonNullable<MarkdownInput['history']>): string {
+  const { file, info, resolved } = history;
+  const notes = historyNotes(info, file).map(markdownInline);
+  const summary =
+    resolved.length === 0
+      ? 'No resolved entries in the git history.'
+      : `${describeResolved(resolved)}.`;
+  const parts = ['## Resolved', [summary, ...notes].join(' ')];
+  if (resolved.length > 0) {
+    const rows = resolved.map((e) => {
+      const commit = `${codeSpan(e.resolved_by.short)} ${markdownInline(e.resolved_by.subject)}`;
+      const days = e.days_open === null ? '-' : String(e.days_open);
+      const cells = [e.id, e.resolved, days].map(markdownInline);
+      return `| ${[...cells, commit, markdownInline(e.title ?? '(no title)')].join(' | ')} |`;
+    });
+    parts.push(
+      [
+        '| ID | Resolved | Days open | Commit | Title |',
+        '| --- | --- | --- | --- | --- |',
+        ...rows,
+      ].join('\n'),
+    );
+  }
+  return parts.join('\n\n');
+}
+
 function section(heading: string, entries: readonly ViewEntry[]): string {
   return [`## ${heading}`, table(entries), ...entries.map(details)].join('\n\n');
 }
@@ -119,5 +150,6 @@ export function renderMarkdown(input: MarkdownInput): string {
   const parts = ['# Out-of-scope findings', summary];
   if (work.length > 0) parts.push(section('Open work', work));
   if (decisions.length > 0) parts.push(section('Decisions (wontfix)', decisions));
+  if (input.history) parts.push(resolvedSection(input.history));
   return `${parts.join('\n\n')}\n`;
 }

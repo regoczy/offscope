@@ -16,11 +16,14 @@ import {
   promptFor,
   revealEntry,
   sortEntries,
+  sortLabel,
+  tabEntries,
+  tabOf,
   toggle,
   visibleEntries,
 } from '../../src/view/logic';
 import type { PageState } from '../../src/view/logic';
-import { blocked, viewEntry, wontfix } from '../helpers/view';
+import { blocked, resolvedEntry, viewEntry, wontfix } from '../helpers/view';
 
 const cp = (...codes: number[]) => String.fromCodePoint(...codes);
 const ids = (entries: { id: string }[]) => entries.map((e) => e.id);
@@ -66,7 +69,7 @@ describe('hash state', () => {
   it('ignores unknown and malformed values', () => {
     expect(
       parseHash(
-        '#tab=resolved&status=done,open,open&type=feature&severity=urgent&sort=random&entry=<x>&other=1',
+        '#tab=archive&status=done,open,open&type=feature&severity=urgent&sort=random&entry=<x>&other=1',
       ),
     ).toEqual(state({ status: ['open'] }));
     expect(parseHash('#%E0%A4%A')).toEqual(initialState());
@@ -245,5 +248,60 @@ describe('promptFor', () => {
     expect(text).toContain(
       '\n\nIt is blocked by TODO-1, TODO-2. Ask me before starting while a blocker is still in TODO.yaml.\n',
     );
+  });
+});
+
+describe('resolved entries', () => {
+  // A resolved entry keeps its last status ("open"), but belongs on the Resolved tab.
+  const RESOLVED = [
+    resolvedEntry('TODO-8', { severity: 'medium', area: 'api', logged: '2026-09-01' }),
+    resolvedEntry('TODO-6', { type: 'improvement', severity: undefined, area: undefined }),
+    resolvedEntry('TODO-7', { severity: 'urgent', logged: undefined }),
+  ];
+  const ALL = [...ENTRIES, ...RESOLVED];
+  const resolvedTab = (more: Partial<PageState> = {}) => state({ tab: 'resolved', ...more });
+
+  it('belong to their own tab, whatever their last status', () => {
+    expect(RESOLVED.map(tabOf)).toEqual(['resolved', 'resolved', 'resolved']);
+    expect(ids(tabEntries(ALL, 'open'))).toEqual(['TODO-1', 'TODO-2', 'TODO-4', 'TODO-5']);
+    expect(ids(visibleEntries(ALL, state()))).toEqual(['TODO-1', 'TODO-2', 'TODO-4', 'TODO-5']);
+    expect(ids(visibleEntries(ALL, resolvedTab()))).toEqual(['TODO-8', 'TODO-6', 'TODO-7']);
+    expect(parseHash('#tab=resolved').tab).toBe('resolved');
+  });
+
+  it('are found by their commit, and filtered by type, severity and area only', () => {
+    expect(ids(visibleEntries(ALL, resolvedTab({ query: 'fix todo-6' })))).toEqual(['TODO-6']);
+    expect(ids(visibleEntries(ALL, resolvedTab({ query: '0008aaa' })))).toEqual(['TODO-8']);
+    expect(ids(visibleEntries(ALL, resolvedTab({ status: ['blocked'] })))).toEqual([
+      'TODO-8',
+      'TODO-6',
+      'TODO-7',
+    ]);
+    expect(ids(visibleEntries(ALL, resolvedTab({ type: ['improvement'] })))).toEqual(['TODO-6']);
+    expect(ids(visibleEntries(ALL, resolvedTab({ area: ['web'] })))).toEqual(['TODO-7']);
+    expect(facetOptions(ALL, resolvedTab(), 'status')).toEqual([]);
+    expect(facetOptions(ALL, resolvedTab(), 'area').map((o) => [o.value, o.count])).toEqual([
+      ['api', 1],
+      ['web', 1],
+    ]);
+    expect(facetOptions(ALL, resolvedTab(), 'severity').map((o) => o.count)).toEqual([0, 1, 0]);
+  });
+
+  it('sort entries without a severity, date or area last', () => {
+    expect(ids(sortEntries(RESOLVED, 'severity'))).toEqual(['TODO-8', 'TODO-6', 'TODO-7']);
+    expect(ids(sortEntries(RESOLVED, 'newest'))).toEqual(['TODO-6', 'TODO-8', 'TODO-7']);
+    expect(ids(sortEntries(RESOLVED, 'oldest'))).toEqual(['TODO-8', 'TODO-6', 'TODO-7']);
+    expect(ids(sortEntries(RESOLVED, 'area'))).toEqual(['TODO-8', 'TODO-7', 'TODO-6']);
+    expect(sortLabel('log', 'resolved')).toBe('Newest resolved');
+    expect(sortLabel('log', 'open')).toBe('Log order');
+    expect(sortLabel('severity', 'resolved')).toBe('Severity');
+  });
+
+  it('are revealed on their tab', () => {
+    expect(revealEntry(ALL, state({ area: ['web'] }), 'TODO-8')).toMatchObject({
+      tab: 'resolved',
+      area: [],
+      entry: 'TODO-8',
+    });
   });
 });

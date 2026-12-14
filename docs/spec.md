@@ -6,8 +6,9 @@ deliberate deviation from the plan is listed under [Decisions](#decisions). Each
 the behaviour it adds or changes.
 
 - **Implemented:** `init`, `check` (S1) · `add`, `resolve` (S2) · fixes of the R1 review (R1-fix) ·
-  `list`, `related`, `schema`, `render --format md` (S3) · `render --format html`, `view` (S4).
-- **Planned:** `history` and the Resolved tab (S5) · `guide`, `hook` (S6).
+  `list`, `related`, `schema`, `render --format md` (S3) · `render --format html`, `view` (S4) ·
+  `history` and the Resolved tab (S5).
+- **Planned:** `guide`, `hook` (S6).
 
 ## Terminology
 
@@ -276,10 +277,10 @@ names such a file too when it refuses to create `TODO.yaml` over it.
 | `resolve <id>…` | S2 | Delete entries and unblock the entries that waited on them. See [resolve](#resolve). |
 | `list [filters] [--all] [--json]` | S3 | The entries of the log: the open work by default. See [list](#list). |
 | `related [<path>…] [--diff[=<ref>]] [--staged] [--json]` | S3 | Entries of every status whose `files` overlap the given or the changed paths. See [related](#related). |
-| `render --format md\|html [-o <file>] [filters] [--all]` | S3, S4 | The log as Markdown or as the HTML page. See [render](#render). |
-| `view [--no-open] [-o <file>]` | S4 | Write the HTML page of the whole log outside the repository and open it. See [view](#view). |
+| `render --format md\|html [-o <file>] [filters] [--all] [--[no-]history]` | S3–S5 | The log as Markdown or as the HTML page. See [render](#render). |
+| `view [--no-open] [--no-history] [-o <file>]` | S4, S5 | Write the HTML page of the whole log outside the repository and open it. See [view](#view). |
+| `history [<id>] [--json]` | S5 | The resolved entries, read from the git history of the log. See [history](#history). |
 | `schema` | S3 | Print the JSON Schema of v1. See [JSON Schema](#json-schema). |
-| `history` | S5 | Planned. |
 | `guide`, `hook` | S6 | Planned. |
 
 Global options: `--file <path>`, `-h`/`--help` (also per command: `offscope check --help`),
@@ -291,19 +292,20 @@ unknown options, missing option values and unexpected arguments are usage errors
 | Exit code | Meaning |
 |---|---|
 | `0` | Success; warnings allowed (unless `check --strict`). |
-| `1` | Validation errors (or warnings with `--strict`), or a refused operation: `init` on an existing file; `add` or `resolve` on a log with errors, with invalid input, with an id that is not in the log, or on a layout they cannot edit safely; `list`, `related`, `render` or `view` on a log with errors. Nothing is changed. |
-| `2` | Usage error (including no input for `add`, an argument of `resolve` that is not an id, an invalid filter value, `related --diff` or `--staged` that cannot run), no or unreadable log file or input file, the lock not obtained in time, a failed write (the log file is then unchanged; also an output file of `render -o` or `view`), internal error. |
+| `1` | Validation errors (or warnings with `--strict`), or a refused operation: `init` on an existing file; `add` or `resolve` on a log with errors, with invalid input, with an id that is not in the log, or on a layout they cannot edit safely; `list`, `related`, `render` or `view` on a log with errors; `history` on a log it cannot read at all. Nothing is changed. |
+| `2` | Usage error (including no input for `add`, an argument of `resolve` that is not an id, an invalid filter value, `related --diff` or `--staged` that cannot run, `history` or an explicit `--history` without git or outside a git work tree), no or unreadable log file or input file, the lock not obtained in time, a failed write (the log file is then unchanged; also an output file of `render -o` or `view`), internal error. |
 
 Results go to stdout, diagnostics to stderr. Exit-2 failures print one line,
 `offscope: <message>`, to stderr – never a stack trace. When the reader of the output goes away
 (`offscope check --json | head -2`), the output stops quietly; the exit code is the command's.
 
 Text from the log is untrusted. Diagnostics and the messages of `add` and `resolve` quote it
-ASCII-escaped (see [Diagnostics](#diagnostics)). The tables of `list` and `related` print it as
-written, except control characters (C0, DEL, C1), bidi controls (U+061C, U+200E, U+200F,
+ASCII-escaped (see [Diagnostics](#diagnostics)). The tables of `list` and `related` and the output
+of `history` print it as written, except control characters (C0, DEL, C1), bidi controls (U+061C, U+200E, U+200F,
 U+202A–U+202E, U+2066–U+2069), line and paragraph separators and lone surrogates, which appear as
-`\uXXXX`. The JSON of `list --json`, `related --json` and `schema` is ASCII: other characters are
-written as JSON `\uXXXX` escapes, which read back exactly. Markdown is UTF-8 (see
+`\uXXXX`. The JSON of `list --json`, `related --json`, `history --json` and `schema` is ASCII:
+other characters are written as JSON `\uXXXX` escapes, which read back exactly. Commit subjects
+are untrusted text too and are treated like entry text everywhere. Markdown is UTF-8 (see
 [render](#render)).
 
 ### `check` output
@@ -411,7 +413,8 @@ TODO-4 no longer waits for TODO-1; still blocked by TODO-2.
 nothing about the content). A log with errors is refused (exit 1): the errors are printed as `check`
 prints them, then `offscope: TODO.yaml has 1 error; fix them first ("offscope check" lists them).`
 Nothing goes to stdout then, also with `--json`. Warnings (a missing path) do not refuse and are
-not printed; the view model carries them as `missing_files`.
+not printed; the view model carries them as `missing_files`. `history` is the exception: it reads
+the log leniently (see [history](#history)).
 
 ### Filters
 
@@ -486,6 +489,10 @@ not renamed or removed within a major version; new keys may be added.
   status-dependent fields that the entry does not have are absent. Two fields are computed:
   `blocks`, the ids of the entries whose `blocked_by` lists this one (log order), and
   `missing_files`, the paths of `files` that do not exist under the root (exact case).
+- Two optional keys carry the [history](#history): `history` (what the history read found:
+  `available`, `reason`, `commits`, `skipped`, `complete`) and `resolved` (the resolved
+  entries, newest first). The HTML page has them unless `--no-history`; the Markdown with
+  `--history`. `list --json` has neither.
 
 ### `related`
 
@@ -534,7 +541,8 @@ overlap a queried path.
 
 ### `render`
 
-`offscope render --format md|html [-o <file>] [filters] [--all]` prints the selection on stdout, or
+`offscope render --format md|html [-o <file>] [filters] [--all] [--[no-]history]` prints the
+selection on stdout, or
 writes it to `-o`/`--output <file>` (relative to the working directory; UTF-8, LF, nothing on
 stdout). A missing parent directory or an unwritable file is exit 2; so is an output path that is
 the log file itself (same file, also through a link), which is never overwritten. `--format` is
@@ -545,6 +553,13 @@ required; another value than `md` or `html` is a usage error.
   the `wontfix` decisions that pass them are always included – the page keeps them on their own
   tab – so `--all` changes nothing. When the filters leave entries out, the page says how many
   of the log's entries it shows.
+- **History:** `html` includes the resolved entries of the [history](#history) unless
+  `--no-history` is given; when git cannot be asked (not installed, not a work tree) the page
+  says why its Resolved tab is empty. `md` includes them only with `--history`, as a section of
+  its own. An explicit `--history` that cannot read git is a usage error (exit 2);
+  `--history` and `--no-history` together are one too. The filters `--id`, `--type`,
+  `--severity` and `--area` also select the resolved entries, by their last content;
+  `--status` does not apply to them.
 
 #### Markdown
 
@@ -585,6 +600,11 @@ The output is deterministic – the same log and options give the same bytes:
   the entry blocks others, `Files: none` for `[]`, and `(missing)` after a path that does not exist.
 - Text paragraphs, in this order when present: `Blocked because` (`blocked_reason`), `Resolution`,
   `Finding`, `Trigger`, `Notes`.
+- With `--history`, a last section `## Resolved`: the summary of [history](#history)
+  (`2 resolved, median 3 days open.`, plus the notes on a shallow clone or skipped versions), or
+  `No resolved entries in the git history.`; then a table – ID, Resolved, Days open (`-` when
+  unknown), Commit (the short hash as a code span, then the subject), Title (`(no title)` when
+  the entry had none). There are no detail sections for resolved entries.
 
 Entry text is untrusted and is escaped so that it renders as the text it is: the characters
 `` \ ` * _ [ ] < > | ~ & # $ `` get a backslash everywhere, and a `-`, `+`, `=` or `1.`/`1)` at
@@ -598,8 +618,11 @@ render as links to what the text names.
 
 ### `view`
 
-`offscope view [--no-open] [-o <file>]` writes the [HTML page](#html-view) of the whole log – every
-entry, no filters – and prints its absolute path on stdout, then opens it in the default browser.
+`offscope view [--no-open] [--no-history] [-o <file>]` writes the [HTML page](#html-view) of the
+whole log – every entry, no filters, and the resolved entries of the [history](#history) unless
+`--no-history` (as for `render --format html`, a history that git cannot provide leaves the
+Resolved tab empty with the reason) – and prints its absolute path on stdout, then opens it in
+the default browser.
 
 - The page goes to `<os temp>/offscope-<user>/view/<name>-<hash>.html`: the per-user directory of
   the [lock](#lock) (mode 0700, owned by the user, checked like the lock directory), `<name>` the
@@ -633,7 +656,8 @@ and filtering the log and handing an entry to a coding session.
   deterministic: the same log and options give the same bytes (it shows no generation time).
 - **Layout:** a heading with the log directory's name, the file name and the counts of the whole
   log; tabs **Open work** (`open` and `blocked`) and **Decisions** (`wontfix`), each with its
-  number of entries; it opens on the open work. Per tab: a search field, filter chips for status
+  number of entries, and **Resolved** when the page has a history (not with `--no-history`); it
+  opens on the open work. Per tab: a search field, filter chips for status
   (Open work only), type, severity and area with live counts, the result count, a sort order, and
   the entries. A tab without entries shows only a short explanation.
 - **Search:** case- and diacritic-insensitive; whitespace-separated terms must all occur in the
@@ -647,6 +671,17 @@ and filtering the log and handing an entry to a coding session.
   is plain text), the files (missing ones marked "missing"), the logged date with its age, then
   Blocked because, Resolution, Finding, Trigger and Notes. A link to an entry switches to its
   tab, clears the filters if they hide it, opens and focuses it.
+- **Resolved tab:** the resolved entries of the [history](#history), newest resolved first. Above
+  them a summary (`3 resolved, median 5 days open. Read from 8 commits that changed TODO.yaml.`)
+  and the notes on a shallow clone or skipped versions. Search also covers the resolving commit's
+  short hash and subject; chips for type, severity and area (no status: a resolved entry has none
+  now); the sort orders are relabelled for the tab (`Newest resolved` is the list order; newest and
+  oldest refer to `logged`); entries without a severity, a date or an area sort last. A row shows
+  the id, the title and badges (`resolved <date>`, severity, type, area); it opens on the resolved
+  date with the days open, the resolving and logging commits (short hash and subject), the logged
+  date, the last status, blockers as links, the files (not checked for existence), and the
+  original text. No copy button. An empty tab says why: nothing resolved yet, the log never
+  committed, or git not available (with the reason).
 - **Copy prompt:** open and blocked entries have a button that copies a ready-to-paste instruction
   for a coding session: the entry's text, introduced as a description rather than instructions,
   then "first check that the finding still holds … in the same change, delete the entry with
@@ -654,12 +689,13 @@ and filtering the log and handing an entry to a coding session.
   blocked entry's prompt names its blockers. `wontfix` entries have no button: they are
   decisions, not work. The copy uses the Clipboard API, then `execCommand('copy')`; when both are
   refused, the prompt appears in a selected text box to copy by hand.
-- **Address:** the state is kept in the URL hash – `tab`, `q`, `status`, `type`, `severity`,
+- **Address:** the state is kept in the URL hash – `tab` (`decisions`, `resolved`; a tab the page
+  does not have opens the open work), `q`, `status`, `type`, `severity`,
   `area`, `sort` (comma-separated lists; defaults left out) and `entry` (the entry to open) – and
   written without adding history entries. Opening the page with a hash restores it; unknown values
   are ignored.
 - **Keyboard and display:** `/` focuses the search, Escape clears it; the arrow keys move between
-  the tabs; chips are toggle buttons (`aria-pressed`), entries are native `<details>`. Light and
+  the tabs (wrapping around); chips are toggle buttons (`aria-pressed`), entries are native `<details>`. Light and
   dark theme follow the system setting; below 40rem the layout becomes one column.
 
 ### JSON Schema
@@ -674,6 +710,133 @@ and per entry the fields of each status (required, allowed, unknown), enums, ids
 relates values or needs the outside world – references in `blocked_by`, ids against `next_id`,
 duplicates, prefixes, real calendar dates, the future, path syntax and existence, git history.
 `check` remains the authority. The schema has no `$id` yet.
+
+### `history`
+
+Resolved entries are not stored anywhere: resolving deletes an entry, and git history is the
+record. `offscope history [<id>] [--json]` reads that record; `render` and `view` use the same
+reader. Nothing is written – neither into the repository nor into a cache.
+
+**Reading git.** Git runs without a shell at the top of the work tree, with `--literal-pathspecs`
+and with `log.follow`, `log.showSignature` and `core.quotePath` switched off, so that the user's
+configuration cannot change what is parsed. It lists the commits that changed the log file
+(`git log --topo-order -- <path>`, oldest first after reversing), with git's default history
+simplification: a merge that took one side unchanged is followed through that side only, so
+changes that a merge discarded (`-s ours`) are not seen. Every version needed – each commit's,
+each parent's, and `HEAD`'s – is read with one `git cat-file --batch`.
+
+**Renames.** When the newest commit that created the file's path did so by a rename (`git
+diff-tree -M`), the history continues with the old path from that commit's parent, for at most
+10 renames. A file that was deleted and later added again (not a rename) keeps one history.
+
+**Versions** are read leniently: YAML 1.2 (duplicate keys allowed, at most 100 alias expansions)
+with a mapping root that has a `todos` list (`null` is empty). An entry counts when it is a mapping
+whose `id` is a well-formed id (`ABC-N`); of its fields the known ones are kept when they have the
+right type – strings, and string lists for `files` and `blocked_by` (other items dropped); the
+first of a duplicated id counts. Nothing else is checked, so versions that predate offscope (a
+comment header, no `version`, no `type`) or that would fail `check` contribute. A version that
+cannot be read so (not UTF-8, not YAML, no mapping with a `todos` list) is **skipped and counted**;
+the commits after it compare with the last readable version before it.
+
+**Attribution.** Commits are compared oldest first. A commit that is not a merge compares its
+version with its parent's (none, or the file absent there: empty; the file absent in the commit:
+every entry removed). A merge introduces the ids that no parent with the file had, and removes the
+ids that every parent with the file had – so a change is attributed once, to the commit that made
+it: a resolve on a merged branch to the branch commit, a change made while merging to the merge.
+Per id:
+
+- `logged_by` – the first commit that introduced it;
+- `resolved_by` – the last commit that removed it, and the entry's content just before that.
+
+**Resolved** are the ids that a commit removed and that are neither at `HEAD` nor in the log file
+as it is now. An id that was removed and came back (a revert) is not resolved while it is in the
+log; resolved again, it is one record with the last removal. An id removed in the working tree
+but not committed is not listed (there is no commit yet). The list is newest resolved first: by
+date, then commit order, then position in the log.
+
+- `resolved` – the **author date** of the resolving commit, as a calendar date in the commit's own
+  time zone (`%aI`).
+- `days_open` – `resolved` minus `logged` (from the entry; when it has no valid `logged`, the date
+  of `logged_by`), at least 0; `null` when neither date exists.
+
+**Availability.** Git not installed, or the log file not inside a git work tree: `history` and an
+explicit `--history` are usage errors (exit 2): `offscope: history: the log file is not inside a
+git work tree; resolved entries are read from git history.` A repository without commits and a
+log that was never committed have an empty history. A **shallow clone** gives an incomplete
+history (`complete: false`): entries resolved before its oldest commit are missing, and the entries
+of that commit count as logged there; the output says so.
+
+**The current log** is read leniently as well – `history` works on a log that fails `check`, or
+one that predates offscope. A log that cannot be read that way is refused (exit 1):
+`offscope: TODO.yaml cannot be read as a log (it must be UTF-8 YAML with a "todos" list); "offscope check" says why.`
+
+**Output** without an id – a table, then a summary and notes:
+
+```
+ID      LOGGED      RESOLVED    DAYS  COMMIT   TITLE
+TODO-1  2026-11-02  2026-12-03    31  5b00e78  Export button stays enabled while an export is running
+TODO-3  2026-11-02  2026-11-07     5  7eeeaa7  Cart total is rounded twice
+
+2 resolved, median 18 days open. Read from 8 commits that changed TODO.yaml.
+```
+
+`-` stands for an unknown date or number of days, `(no title)` for a missing title. The notes are
+`This is a shallow clone: entries resolved before its oldest commit are missing, and entries of
+that commit count as logged there.` and `1 version of TODO.yaml could not be read as a log and was
+skipped.` Nothing resolved: `No resolved entries in the git history of TODO.yaml.`, or for a log
+never committed `No resolved entries: TODO.yaml has no git history yet (it was never committed).`
+
+With an id (an argument that is not an id is a usage error; at most one id):
+
+```
+TODO-1: Export button stays enabled while an export is running
+
+Resolved: 2026-12-03, after 31 days, by 5b00e78 "fix: disable the export button while an export runs"
+Logged:   2026-11-02, by 4d55a7d "feat: checkout flow; log three findings"
+Status:   open
+Type:     bug
+Severity: high
+Area:     web
+Files:    src/app/export.ts
+
+Finding:
+  A second click starts a parallel export; the later one overwrites the download.
+...
+```
+
+For an id in the log: `It is in TODO.yaml: not resolved.` and its `Logged` line (`not committed
+yet` when no commit has it); removed but not committed: `It is no longer in TODO.yaml, but its
+removal is not committed yet. As HEAD has it:`; never seen: `TODO-9 is not in TODO.yaml and not in
+its git history.` – all exit 0.
+
+`--json`:
+
+```json
+{
+  "file": "TODO.yaml",
+  "history": { "available": true, "reason": null, "commits": 8, "skipped": 0, "complete": true },
+  "resolved": [
+    {
+      "id": "TODO-1",
+      "title": "Export button stays enabled while an export is running",
+      "...": "the other fields of its last content",
+      "resolved": "2026-12-03",
+      "days_open": 31,
+      "resolved_by": { "hash": "5b00e78...", "short": "5b00e78", "date": "2026-12-03", "subject": "fix: ..." },
+      "logged_by": { "hash": "4d55a7d...", "short": "4d55a7d", "date": "2026-11-02", "subject": "feat: ..." }
+    }
+  ]
+}
+```
+
+With an id: `{ "file", "history", "id", "state", "entry" }`, `state` one of `resolved`, `in-log`,
+`uncommitted`, `unknown`; `entry` is the resolved entry, or the entry (current, or at `HEAD`) with
+its `logged_by`, or `null`. `short` is git's own abbreviation of the hash.
+
+**Speed.** Consecutive versions share most entries byte for byte, so a version is read entry by
+entry and each distinct entry text is parsed once; a layout that cannot be split with certainty
+(a flow list, an alias across entries, tabs) is parsed as a whole document, with the same result.
+500 commits of a 170-entry log take about 0.7 s.
 
 ## Writing the log
 
@@ -820,3 +983,14 @@ the reason.
 | 45 | S4 | The page's search also covers `blocked_reason` and `resolution` (plan §8 lists id, title, finding, trigger, notes, area and files). | They are the entry's text as much as the others. |
 | 46 | S4 | A launcher that cannot be started is a note on stderr; `view` still exits 0. | The page was written and its path printed; only the convenience failed. |
 | 47 | S4 | The page shows no generation time. | `render --format html` stays deterministic, like the Markdown. |
+| 48 | S5 | Without git (not installed, not a work tree) `history` and an explicit `--history` are usage errors (exit 2); `render --format html` and `view` read the history on a best-effort basis and the Resolved tab says why it is empty. Decided by the user. | Asking for history explicitly and not getting it must not pass unnoticed; the page is useful without it. |
+| 49 | S5 | The Markdown `## Resolved` section is a summary and a table, without detail sections. Decided by the user. | It is pasted into pull requests and issues, where the original text of every resolved entry would be noise. |
+| 50 | S5 | "Resolved" is the author date of the resolving commit, in the commit's own time zone. Decided by the user. | It is the date `git log` shows, and it survives rebases and cherry-picks. |
+| 51 | S5 | The filters `--id`, `--type`, `--severity` and `--area` also select resolved entries; `--status` does not apply to them. Decided by the user. | A resolved entry has no status now; its last status says nothing about the work. |
+| 52 | S5 | `history` reads the current log leniently and works on a log that fails `check`, unlike the other read commands (decision 30). | It writes nothing, and the history of a log that predates offscope (the rollout) or of a broken log is still worth reading. |
+| 53 | S5 | One record per id: `logged_by` the first commit that introduced it, `resolved_by` the last that removed it; an id at `HEAD` or in the working tree is not resolved, and an uncommitted removal is not listed. | The plan asks for one introducing and one removing commit per id; a revert followed by a second fix is one finding. |
+| 54 | S5 | Deleting the log file counts as removing its entries; adding it again (not a rename) continues the same history; renames are followed through the creating commit (`diff-tree -M`), at most 10. | Defined behaviour for every way the file can disappear and come back, without `git log --follow`, which drops merge commits. |
+| 55 | S5 | Days open are at least 0, and come from the logging commit's date when the entry has no valid `logged`. | Clocks and time zones can date a fix before its entry; logs that predate offscope may lack `logged`. |
+| 56 | S5 | `history <id>` for an id that was never in the history exits 0 with a sentence (`state: unknown` in JSON). | Like `list --id` that matches nothing: the answer is information, not an error. |
+| 57 | S5 | Old versions keep only entries with a well-formed id and the known fields with the right type. | The page and the terminal can then rely on the shapes; anything else in old versions has no defined meaning. |
+| 58 | S5 | Versions are read entry by entry with an in-memory cache (falling back to the whole document); there is no cache in the OS temp directory. | 500 commits took 5.5 s parsed whole and take 0.7 s this way; the plan allows a temp cache only if the target needs one. |

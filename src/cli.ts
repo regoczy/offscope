@@ -9,6 +9,7 @@ import { check } from './commands/check';
 import type { CommandContext } from './commands/context';
 import { FILTER_HELP, FILTER_OPTIONS, readFilter } from './commands/filters';
 import type { OptionValues } from './commands/filters';
+import { history } from './commands/history';
 import { init } from './commands/init';
 import { list } from './commands/list';
 import { related } from './commands/related';
@@ -165,23 +166,30 @@ Options:
   },
   render: {
     summary: 'Render the log as Markdown or as an HTML page',
-    usage: 'offscope render --format md|html [-o <file>] [filters] [--all] [--file <path>]',
+    usage:
+      'offscope render --format md|html [-o <file>] [filters] [--all] [--[no-]history] [--file <path>]',
     details: `Markdown: the open work - a summary, a table and one section per entry - for a pull request
 or an issue. The wontfix decisions are counted, and included with --all.
 
 HTML: one self-contained page with search, filters and sorting; it makes no network request. It
-always includes the wontfix decisions, on their own tab; the filters narrow the entries.
+always includes the wontfix decisions, on their own tab; the filters narrow the entries. A
+Resolved tab lists the entries resolved in the git history of the log.
 "offscope view" writes the page of the whole log and opens it.
 
 Options:
   --format md|html     The output format
   -o, --output <file>  Write to this file instead of standard output
+  --history            Include the resolved entries, read from git history (the default for
+                       html; for md only with this option)
+  --no-history         Leave them out
 
 ${FILTER_HELP}`,
     options: {
       ...FILTER_OPTIONS,
       format: { type: 'string' },
       output: { type: 'string', short: 'o' },
+      history: { type: 'boolean' },
+      'no-history': { type: 'boolean' },
     },
     run: (ctx, values, positionals) => {
       noPositionals('render', positionals);
@@ -190,22 +198,25 @@ ${FILTER_HELP}`,
         format: str(values.format),
         output: str(values.output),
         filter: readFilter(values),
+        history: historyChoice(values),
       });
     },
   },
   view: {
     summary: 'Open the log as an HTML page in the browser',
-    usage: 'offscope view [--no-open] [-o <file>] [--file <path>]',
+    usage: 'offscope view [--no-open] [--no-history] [-o <file>] [--file <path>]',
     details: `Writes the HTML page of the whole log - search, filters, sorting, and a prompt to copy for
-each entry - into a private directory under the OS temp directory, prints its path and opens it
-in the default browser. The page is read-only and makes no network request; run "view" again
-after the log changed.
+each entry, and the entries resolved in its git history - into a private directory under the OS
+temp directory, prints its path and opens it in the default browser. The page is read-only and
+makes no network request; run "view" again after the log changed.
 
 Options:
   --no-open            Write the page and print its path, but do not open it
+  --no-history         Leave out the resolved entries (no git history is read)
   -o, --output <file>  Write the page to this file instead`,
     options: {
       'no-open': { type: 'boolean' },
+      'no-history': { type: 'boolean' },
       output: { type: 'string', short: 'o' },
     },
     run: (ctx, values, positionals) => {
@@ -214,6 +225,29 @@ Options:
         file: str(values.file),
         output: str(values.output),
         open: values['no-open'] !== true,
+        history: values['no-history'] !== true,
+      });
+    },
+  },
+  history: {
+    summary: 'Show the resolved entries, read from the git history of the log',
+    usage: 'offscope history [<id>] [--json] [--file <path>]',
+    details: `Resolved entries are not stored: resolving deletes them, and git history is the record.
+Without an id: the resolved entries, newest first - when each was logged and resolved, the days it
+was open, and the commit that resolved it. With an id: that entry's last text and both commits; for
+an id that is still in the log, the entry and the commit that logged it.
+
+Options:
+  --json  Print the result as JSON on stdout`,
+    options: { json: { type: 'boolean' } },
+    run: (ctx, values, positionals) => {
+      if (positionals.length > 1) {
+        throw new UsageError(`history takes at most one id (got "${positionals.join(' ')}").`);
+      }
+      return history(ctx, {
+        file: str(values.file),
+        id: positionals[0],
+        json: values.json === true,
       });
     },
   },
@@ -229,6 +263,15 @@ and of each entry; "offscope check" remains the authority on every rule.`,
     },
   },
 };
+
+/** `--history` is true, `--no-history` false, neither undefined; both are a usage error. */
+function historyChoice(values: Values): boolean | undefined {
+  if (values.history === true && values['no-history'] === true) {
+    throw new UsageError('--history and --no-history exclude each other.');
+  }
+  if (values.history === true) return true;
+  return values['no-history'] === true ? false : undefined;
+}
 
 function noPositionals(command: string, positionals: string[]) {
   if (positionals.length > 0) {

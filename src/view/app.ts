@@ -3,24 +3,27 @@
  * The browser script of the HTML view, inlined into the page. It reads the embedded JSON and
  * renders it. Entry text is untrusted: it reaches the DOM through text nodes only, never as markup.
  */
+import { describeResolved, historyNotes } from '../core/resolved';
+import type { CommitRef, ResolvedEntry } from '../core/resolved';
 import { describeCounts } from '../render/text';
 import type { ViewEntry } from '../render/model';
 import {
   SORT_KEYS,
-  SORT_LABELS,
   clearFilters,
   facetOptions,
   formatHash,
   initialState,
   isFiltered,
+  isResolved,
   parseHash,
   promptFor,
   revealEntry,
+  sortLabel,
   tabEntries,
   toggle,
   visibleEntries,
 } from './logic';
-import type { Facet, PageData, PageState, SortKey, Tab } from './logic';
+import type { Facet, PageData, PageEntry, PageState, SortKey, Tab } from './logic';
 
 type Child = Node | string | null | undefined | false;
 
@@ -48,11 +51,25 @@ function readData(): PageData {
 }
 
 const data = readData();
-const entries = data.model.entries;
+const resolvedEntries = data.model.resolved ?? [];
+const entries: PageEntry[] = [...data.model.entries, ...resolvedEntries];
 const byId = new Map(entries.map((e) => [e.id, e]));
-let state: PageState = parseHash(location.hash);
+const historyInfo = data.model.history;
+/** The Resolved tab exists when the page was rendered with history (not with --no-history). */
+const tabs: readonly Tab[] = historyInfo
+  ? ['open', 'decisions', 'resolved']
+  : ['open', 'decisions'];
 
-const TAB_LABELS: Record<Tab, string> = { open: 'Open work', decisions: 'Decisions' };
+/** A state for this page: a tab it does not have becomes the open work. */
+const onPage = (next: PageState): PageState =>
+  tabs.includes(next.tab) ? next : { ...next, tab: 'open' };
+let state: PageState = onPage(parseHash(location.hash));
+
+const TAB_LABELS: Record<Tab, string> = {
+  open: 'Open work',
+  decisions: 'Decisions',
+  resolved: 'Resolved',
+};
 const FACET_LABELS: Record<Facet, string> = {
   status: 'Status',
   type: 'Type',
@@ -70,7 +87,7 @@ const status = h('p', { class: 'visually-hidden', role: 'status', 'aria-live': '
 
 const tabButtons = new Map<Tab, HTMLElement>();
 const tablist = h('div', { class: 'tabs', role: 'tablist', 'aria-label': 'Entries' });
-for (const tab of ['open', 'decisions'] as const) {
+for (const tab of tabs) {
   const button = h('button', {
     type: 'button',
     class: 'tab',
@@ -86,7 +103,8 @@ for (const tab of ['open', 'decisions'] as const) {
 }
 tablist.addEventListener('keydown', (event) => {
   if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
-  const next: Tab = state.tab === 'open' ? 'decisions' : 'open';
+  const step = event.key === 'ArrowRight' ? 1 : tabs.length - 1;
+  const next = tabs[(tabs.indexOf(state.tab) + step) % tabs.length] ?? 'open';
   update({ ...state, tab: next, entry: null });
   tabButtons.get(next)?.focus();
   event.preventDefault();
@@ -118,7 +136,12 @@ search.addEventListener('keydown', (event) => {
 const facetsBox = h('div', { class: 'facets' });
 
 const sortSelect = h('select', { id: 'sort' }) as HTMLSelectElement;
-for (const key of SORT_KEYS) sortSelect.append(h('option', { value: key }, SORT_LABELS[key]));
+const sortOptions = new Map<SortKey, HTMLElement>();
+for (const key of SORT_KEYS) {
+  const option = h('option', { value: key });
+  sortOptions.set(key, option);
+  sortSelect.append(option);
+}
 sortSelect.addEventListener('change', () => {
   update({ ...state, sort: sortSelect.value as SortKey });
 });
@@ -131,6 +154,7 @@ clearButton.addEventListener('click', () => {
   search.focus();
 });
 
+const tabNote = h('div', { class: 'tab-note' });
 const list = h('ol', { class: 'entries' });
 const emptyBox = h('div', { class: 'empty' });
 
@@ -147,7 +171,15 @@ const resultsBar = h(
   h('span', {}, resultText, clearButton),
   h('label', {}, 'Sort', sortSelect),
 );
-const panel = h('div', { id: 'panel', role: 'tabpanel' }, toolbar, resultsBar, list, emptyBox);
+const panel = h(
+  'div',
+  { id: 'panel', role: 'tabpanel' },
+  tabNote,
+  toolbar,
+  resultsBar,
+  list,
+  emptyBox,
+);
 
 const notes: Child[] = [];
 if (data.filtered) {
@@ -201,6 +233,8 @@ function textSection(label: string, text: string | undefined): Child {
   return h('section', { class: 'text-section' }, h('h3', {}, label), h('p', { dir: 'auto' }, text));
 }
 
+const plural = (n: number, word: string) => `${String(n)} ${word}${n === 1 ? '' : 's'}`;
+
 function daysAgo(logged: string): string {
   const [y, m, d] = logged.split('-').map(Number);
   if (y === undefined || m === undefined || d === undefined) return '';
@@ -209,7 +243,61 @@ function daysAgo(logged: string): string {
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const days = Math.round((today.getTime() - then.getTime()) / 86_400_000);
   if (days <= 0) return 'today';
-  return days === 1 ? '1 day ago' : `${String(days)} days ago`;
+  return `${plural(days, 'day')} ago`;
+}
+
+/** A commit: its short hash and its subject, as text. */
+function commitRef(commit: CommitRef): Node {
+  return h(
+    'span',
+    { class: 'commit' },
+    h('code', { title: commit.hash }, commit.short),
+    ' ',
+    h('span', { dir: 'auto' }, commit.subject),
+  );
+}
+
+/** The body of a resolved entry: when and by which commits, then its last text. */
+function resolvedBody(entry: ResolvedEntry): HTMLElement {
+  const facts: Child[] = [];
+  const fact = (label: string, ...value: Child[]) => {
+    facts.push(h('dt', {}, label), h('dd', {}, ...value));
+  };
+  fact(
+    'Resolved',
+    `${entry.resolved} `,
+    entry.days_open !== null &&
+      h('span', { class: 'hint' }, `(after ${plural(entry.days_open, 'day')})`),
+  );
+  fact('Resolved by', commitRef(entry.resolved_by));
+  fact('Logged', entry.logged ?? h('span', { class: 'hint' }, 'not recorded'));
+  if (entry.logged_by) fact('Logged by', commitRef(entry.logged_by));
+  if (entry.status !== undefined) fact('Last status', entry.status);
+  if (entry.blocked_by && entry.blocked_by.length > 0) {
+    fact('Blocked by', ...joined(entry.blocked_by.map(idRef)));
+  }
+  if (entry.files !== undefined) {
+    fact(
+      'Files',
+      entry.files.length === 0
+        ? h('span', { class: 'hint' }, 'none')
+        : h(
+            'ul',
+            { class: 'files' },
+            ...entry.files.map((file) => h('li', {}, h('code', {}, file))),
+          ),
+    );
+  }
+  return h(
+    'div',
+    { class: 'entry-body' },
+    h('dl', { class: 'facts' }, ...facts),
+    textSection('Blocked because', entry.blocked_reason),
+    textSection('Resolution', entry.resolution),
+    textSection('Finding', entry.finding),
+    textSection('Trigger', entry.trigger),
+    textSection('Notes', entry.notes),
+  );
 }
 
 function copyButton(entry: ViewEntry): HTMLElement {
@@ -314,18 +402,33 @@ function entryBody(entry: ViewEntry): HTMLElement {
   );
 }
 
-function entryElement(entry: ViewEntry): EntryElement {
-  const existing = entryElements.get(entry.id);
-  if (existing) return existing;
-  const badges = h(
+const SEVERITY_CLASSES = new Set(['low', 'medium', 'high']);
+
+function badgesOf(entry: PageEntry): HTMLElement {
+  const resolved = isResolved(entry);
+  const severity = entry.severity;
+  return h(
     'span',
     { class: 'badges' },
-    entry.status === 'blocked' && h('span', { class: 'badge blocked' }, 'blocked'),
-    entry.status === 'wontfix' && h('span', { class: 'badge' }, 'wontfix'),
-    h('span', { class: `badge sev-${entry.severity}` }, entry.severity),
-    h('span', { class: 'badge' }, entry.type),
-    h('span', { class: 'badge area', dir: 'auto', title: entry.area }, entry.area),
+    resolved && h('span', { class: 'badge resolved' }, `resolved ${entry.resolved}`),
+    !resolved && entry.status === 'blocked' && h('span', { class: 'badge blocked' }, 'blocked'),
+    !resolved && entry.status === 'wontfix' && h('span', { class: 'badge' }, 'wontfix'),
+    severity !== undefined &&
+      h(
+        'span',
+        { class: SEVERITY_CLASSES.has(severity) ? `badge sev-${severity}` : 'badge', dir: 'auto' },
+        severity,
+      ),
+    entry.type !== undefined && h('span', { class: 'badge', dir: 'auto' }, entry.type),
+    entry.area !== undefined &&
+      h('span', { class: 'badge area', dir: 'auto', title: entry.area }, entry.area),
   );
+}
+
+function entryElement(entry: PageEntry): EntryElement {
+  const existing = entryElements.get(entry.id);
+  if (existing) return existing;
+  const badges = badgesOf(entry);
   const details = h(
     'details',
     {},
@@ -333,7 +436,7 @@ function entryElement(entry: ViewEntry): EntryElement {
       'summary',
       {},
       h('span', { class: 'entry-id' }, entry.id),
-      h('span', { class: 'entry-title', dir: 'auto' }, entry.title),
+      h('span', { class: 'entry-title', dir: 'auto' }, entry.title ?? '(no title)'),
       badges,
     ),
   ) as HTMLDetailsElement;
@@ -342,17 +445,18 @@ function entryElement(entry: ViewEntry): EntryElement {
   const build = () => {
     if (built) return;
     built = true;
-    details.append(entryBody(entry));
+    details.append(isResolved(entry) ? resolvedBody(entry) : entryBody(entry));
   };
   details.addEventListener('toggle', () => {
     if (details.open) build();
   });
   details.querySelector('summary')?.addEventListener('click', build);
-  const item = h(
-    'li',
-    { class: `entry sev-${entry.severity} status-${entry.status}`, id: `entry-${entry.id}` },
-    details,
-  );
+  const kind = isResolved(entry) ? 'status-resolved' : `status-${entry.status}`;
+  const severity =
+    entry.severity !== undefined && SEVERITY_CLASSES.has(entry.severity)
+      ? `sev-${entry.severity}`
+      : '';
+  const item = h('li', { class: `entry ${severity} ${kind}`, id: `entry-${entry.id}` }, details);
   const result = { item, details, build };
   entryElements.set(entry.id, result);
   return result;
@@ -434,6 +538,7 @@ function renderList() {
 
   const noun = (n: number) => {
     if (state.tab === 'decisions') return n === 1 ? 'decision' : 'decisions';
+    if (state.tab === 'resolved') return n === 1 ? 'resolved entry' : 'resolved entries';
     return n === 1 ? 'open entry' : 'open entries';
   };
   const filtered = isFiltered(state);
@@ -453,6 +558,8 @@ function renderList() {
         h('strong', {}, 'No entries match.'),
         'Change the search or the filters, or clear them.',
       );
+    } else if (state.tab === 'resolved') {
+      emptyBox.replaceChildren(...resolvedEmpty());
     } else if (state.tab === 'open') {
       emptyBox.replaceChildren(
         h('strong', {}, 'No open entries.'),
@@ -465,6 +572,37 @@ function renderList() {
       );
     }
   }
+}
+
+/** Why the Resolved tab has no entries. */
+function resolvedEmpty(): (Node | string)[] {
+  const file = data.model.file;
+  if (historyInfo && !historyInfo.available) {
+    return [
+      h('strong', {}, 'No git history.'),
+      `Resolved entries are read from the git history of ${file}, which is not available here: ${historyInfo.reason ?? 'unknown reason'}.`,
+    ];
+  }
+  const never = historyInfo?.commits === 0 ? ` ${file} has not been committed yet.` : '';
+  return [
+    h('strong', {}, 'No resolved entries.'),
+    `Resolving an entry deletes it from the log; the commit that does so appears here.${never}`,
+  ];
+}
+
+/** The summary above the Resolved tab: how many, the median days open, how complete. */
+function renderTabNote() {
+  const show = state.tab === 'resolved' && historyInfo?.available === true;
+  tabNote.hidden = !show;
+  if (!show) return;
+  const file = data.model.file;
+  const read = `Read from ${plural(historyInfo.commits, 'commit')} that changed ${file}.`;
+  const summary =
+    resolvedEntries.length === 0 ? read : `${describeResolved(resolvedEntries)}. ${read}`;
+  tabNote.replaceChildren(
+    h('p', {}, summary),
+    ...historyNotes(historyInfo, file).map((note) => h('p', { class: 'warning' }, note)),
+  );
 }
 
 /** The hash this script wrote last: its own `hashchange` is not a navigation. */
@@ -484,10 +622,12 @@ function writeHash() {
 }
 
 function update(next: PageState, options: { keepSearch?: boolean } = {}) {
-  state = next;
+  state = onPage(next);
   if (!options.keepSearch && search.value !== state.query) search.value = state.query;
+  for (const [key, option] of sortOptions) option.textContent = sortLabel(key, state.tab);
   sortSelect.value = state.sort;
   renderTabs();
+  renderTabNote();
   renderFacets();
   renderList();
   writeHash();

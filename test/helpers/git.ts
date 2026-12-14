@@ -20,8 +20,13 @@ export function gitEnv(): NodeJS.ProcessEnv {
   };
 }
 
-export function git(cwd: string, args: string[]): string {
-  return execFileSync('git', args, { cwd, env: gitEnv(), encoding: 'utf8', windowsHide: true });
+export function git(cwd: string, args: string[], env: NodeJS.ProcessEnv = {}): string {
+  return execFileSync('git', args, {
+    cwd,
+    env: { ...gitEnv(), ...env },
+    encoding: 'utf8',
+    windowsHide: true,
+  });
 }
 
 /** `git init` with a fixed default branch and LF-preserving settings. */
@@ -31,7 +36,11 @@ export function initRepo(dir: string): void {
   git(dir, ['config', 'commit.gpgsign', 'false']);
 }
 
-export function commitAll(dir: string, message: string): void {
+/** Commits everything; `date` (`2026-12-05` or an ISO time) sets the author and committer date. */
+export function commitAll(dir: string, message: string, date?: string): void {
   git(dir, ['add', '--all']);
-  git(dir, ['commit', '--quiet', '--allow-empty', '-m', message]);
+  const when =
+    date === undefined ? undefined : date.length === 10 ? `${date}T12:00:00+00:00` : date;
+  const env = when === undefined ? {} : { GIT_AUTHOR_DATE: when, GIT_COMMITTER_DATE: when };
+  git(dir, ['commit', '--quiet', '--allow-empty', '-m', message], env);
 }

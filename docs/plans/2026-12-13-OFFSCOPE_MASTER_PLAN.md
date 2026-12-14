@@ -418,7 +418,7 @@ merge `check` reports the duplicate, and one entry is renumbered by hand.
 | R1-fix | Fix pass for R1 | fix | R1 | ☑ |
 | S3 | Read path: `list`, `related`, Markdown, JSON Schema | build | R1-fix | ☑ |
 | S4 | HTML view | build | S3 | ☑ |
-| S5 | History: `history` and the Resolved tab | build | S4 | ☐ |
+| S5 | History: `history` and the Resolved tab | build | S4 | ☑ |
 | R2 | Review: read side, HTML and history (S3–S5) | review | S5 | ☐ |
 | R2-fix | Fix pass for R2 | fix | R2 | ☐ |
 | S6 | Claude Code plugin, `guide`, `hook` | build | R2-fix | ☐ |

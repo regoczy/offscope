@@ -4,6 +4,7 @@
  */
 import { FIELD_ORDER } from '../core/model';
 import type { Entry, EntryType, LogFile, Severity, Status } from '../core/model';
+import type { HistoryInfo, ResolvedEntry } from '../core/resolved';
 import type { EntryCounts } from '../core/validate';
 
 /** An entry with its fields as in the file plus two computed fields. */
@@ -38,6 +39,13 @@ export interface ViewModel {
   /** Counts over the whole log, whatever was selected. */
   counts: EntryCounts;
   entries: ViewEntry[];
+  /**
+   * What the git history read found. Present in the HTML page (unless `--no-history`) and in the
+   * Markdown with `--history`; `list --json` has neither key.
+   */
+  history?: HistoryInfo;
+  /** The resolved entries, newest first; present together with `history`. */
+  resolved?: ResolvedEntry[];
 }
 
 export interface ViewModelInput {

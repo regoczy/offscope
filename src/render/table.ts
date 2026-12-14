@@ -26,7 +26,7 @@ function cells(entry: ViewEntry): string[] {
 
 /** Width in user-perceived characters, so that an accent or an emoji sequence counts once. */
 const segmenter = new Intl.Segmenter();
-const width = (text: string) => [...segmenter.segment(text)].length;
+export const width = (text: string) => [...segmenter.segment(text)].length;
 
 export function renderTable(input: TableInput): string {
   const hidden =
