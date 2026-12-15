@@ -5,7 +5,7 @@ versions follow [Semantic Versioning](https://semver.org/). While the version is
 version may change the command line; the file format changes only with a new format `version` and
 a migration.
 
-## 0.2.0 – unreleased
+## 0.2.0 – 2026-12-15
 
 Setting up a repository for Claude Code is now one command in a session, and the plugin alone is
 enough: no npm install.
