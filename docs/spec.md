@@ -9,7 +9,7 @@ the behaviour it adds or changes.
   `list`, `related`, `schema`, `render --format md` (S3) · `render --format html`, `view` (S4) ·
   `history` and the Resolved tab (S5) · fixes of the R2 review (R2-fix) · `guide`, `hook` and
   the Claude Code plugin (S6) · the npm package, the plugin marketplace, the schema URL and the
-  release workflow (S7).
+  release workflow (S7) · `init --claude` and the plugin's `init` and `view` skills (PF1).
 
 ## Terminology
 
@@ -278,7 +278,7 @@ names such a file too when it refuses to create `TODO.yaml` over it.
 
 | Command | Status | Purpose |
 |---|---|---|
-| `init [--file <path>]` | S1, S7 | Create an empty v1 log – the header comment (its first line the schema modeline `# yaml-language-server: $schema=<schema URL>`), `version: 1`, `next_id: 1`, `todos: []`, LF line endings – at `TODO.yaml` in the working directory, or at `--file`. Never overwrites: an existing file → exit 1, nothing changed. A missing parent directory → exit 2. |
+| `init [--claude] [--file <path>]` | S1, S7, PF1 | Create an empty v1 log – the header comment (its first line the schema modeline `# yaml-language-server: $schema=<schema URL>`), `version: 1`, `next_id: 1`, `todos: []`, LF line endings – at `TODO.yaml` in the working directory, or at `--file`. Never overwrites: an existing file → exit 1, nothing changed. A missing parent directory → exit 2. `--claude` also sets the repository up for Claude Code; see [init --claude](#init---claude). |
 | `check [--strict] [--base <ref>] [--no-git] [--json]` | S1 | Validate the log file (see Validation rules). `--base` and `--no-git` exclude each other. |
 | `add [--from <file>]` | S2 | Add one entry, read as a YAML or JSON mapping from stdin or `--from`; print the assigned id. See [add](#add). |
 | `resolve <id>…` | S2 | Delete entries and unblock the entries that waited on them. See [resolve](#resolve). |
@@ -300,8 +300,8 @@ unknown options, missing option values and unexpected arguments are usage errors
 | Exit code | Meaning |
 |---|---|
 | `0` | Success; warnings allowed (unless `check --strict`). |
-| `1` | Validation errors (or warnings with `--strict`), or a refused operation: `init` on an existing file; `add` or `resolve` on a log with errors, with invalid input, with an id that is not in the log, or on a layout they cannot edit safely; `list`, `related`, `render` or `view` on a log with errors; `history` on a log it cannot read at all. Nothing is changed. |
-| `2` | Usage error (including no input for `add`, an argument of `resolve` that is not an id, an invalid filter value, `related --diff` or `--staged` that cannot run, `history` or an explicit `--history` without git or outside a git work tree), an edit that left the log with errors, reported by `hook` (see [hook](#hook)), no or unreadable log file or input file, the lock not obtained in time, a failed write (the log file is then unchanged; also an output file of `render -o` or `view`), internal error. |
+| `1` | Validation errors (or warnings with `--strict`), or a refused operation: `init` on an existing file; `init --claude` on a `TODO.yaml` that is not an offscope log, or on a `.claude/settings.json` it cannot change; `add` or `resolve` on a log with errors, with invalid input, with an id that is not in the log, or on a layout they cannot edit safely; `list`, `related`, `render` or `view` on a log with errors; `history` on a log it cannot read at all. Nothing is changed. |
+| `2` | Usage error (including `init --claude` with `--file`, no input for `add`, an argument of `resolve` that is not an id, an invalid filter value, `related --diff` or `--staged` that cannot run, `history` or an explicit `--history` without git or outside a git work tree), an edit that left the log with errors, reported by `hook` (see [hook](#hook)), no or unreadable log file or input file, the lock not obtained in time, a failed write (the log file is then unchanged; also an output file of `render -o` or `view`), internal error. |
 
 Results go to stdout, diagnostics to stderr. Exit-2 failures print one line,
 `offscope: <message>`, to stderr – never a stack trace. An internal error (a bug) adds a second
@@ -358,6 +358,94 @@ working directory, with forward slashes.
   the commit the base version was read from (with `--base`: the merge base), `null` unless
   `checked`.
 - `entry`, `index` and `line` are `null` when not applicable.
+
+### `init --claude`
+
+`offscope init --claude` sets a repository up for Claude Code: installing the plugin and running
+this command (through the plugin's `/offscope:init`) is the whole setup, and the files it writes
+make every developer's sessions log findings, with or without the plugin. It works in the working
+directory – Claude Code reads `.claude/settings.json` and `.claude/rules/` only in the directory a
+session starts in – so `--file` is a usage error with it (exit 2). Three files, in this order:
+
+1. **`TODO.yaml`** – created as plain `init` creates it when missing. An existing offscope log
+   (a top-level `version:` or `next_id:` line, as the [hook](#hook) recognises one; it is not
+   validated) is kept. Any other `TODO.yaml`, and a file whose name differs only in case, is
+   refused as plain `init` refuses it (exit 1), and nothing is written:
+   `offscope: TODO.yaml exists but is not an offscope log (it has no top-level "version:" or "next_id:" line); nothing was changed.`
+2. **`.claude/settings.json`** – `enabledPlugins` gets `"offscope@offscope": true` and
+   `extraKnownMarketplaces` gets `"offscope": {"source": {"source": "github", "repo": "regoczy/offscope"}}`,
+   each only when its key is missing. A value that is there is kept: `false` (the team switched
+   the plugin off; the output says so), and a marketplace entry `offscope` that points elsewhere.
+   A missing file is created (two spaces, LF, final newline). An existing file is changed by
+   inserting text, never re-serialised: a new member goes after the last member of its object –
+   on a line of its own, indented like that member, when the object's closing brace is on a later
+   line, else on the same line with the object's own separators; an empty object is opened over
+   lines when its parent spans lines; a value over several lines follows the file's indentation
+   step (that of its first top-level member; two spaces when there is none) and its line break.
+   Every other byte stays as it was – key order, one-line arrays, a byte order mark, a missing
+   final newline. The result is parsed and compared with the intended value, then the file is
+   replaced atomically (as in [Writing the log](#writing-the-log), step 7). Refused (exit 1, the
+   file unchanged): not UTF-8; not valid JSON – comments included – with the parser's line and
+   column when it names them; a top level that is not an object; `enabledPlugins` or
+   `extraKnownMarketplaces` that is not an object; a plugin value that is not `true` or `false`; a
+   marketplace value that is not an object; an object the insertion would edit whose key appears
+   twice; a result that does not read back as intended:
+   `offscope: .claude/settings.json was not changed: it is not valid JSON (line 3 column 1). Fix it, then run "offscope init --claude" again.`
+3. **`.claude/rules/offscope.md`** – created when missing; an existing file is left as it is,
+   whatever it contains (the team may have edited it). `CLAUDE.md` is never read or written.
+   Claude Code loads every Markdown file under `.claude/rules/` without `paths` frontmatter at
+   session start, like `CLAUDE.md` (tried in the terminal and in the VS Code extension, in a
+   trusted folder; in an untrusted one neither file is loaded). Its text, LF line endings, one
+   sentence per line:
+
+```markdown
+# Out-of-scope findings
+
+This repository logs out-of-scope findings in `TODO.yaml` with [offscope](https://github.com/regoczy/offscope).
+A bug or improvement outside your current task is not fixed on the spot and not dropped: log it with `offscope add` and tell the user.
+Fixing an entry means `offscope resolve <id>` in the same change.
+
+If the session started with a message from offscope, run the CLI as that message says.
+Without one, run it as `npx --yes offscope <command>`; `npx --yes offscope guide` prints the full convention.
+
+The offscope plugin for Claude Code is optional: it checks `TODO.yaml` after every edit and names the open entries of a file when it is touched.
+Install: `claude plugin install offscope@offscope`.
+Not wanted: set `"offscope@offscope"` to `false` under `enabledPlugins` in `.claude/settings.local.json` (do not uninstall it: that edits the settings everyone shares).
+```
+
+   The second and third lines are the rule as the [hook](#hook)'s session-start text states it,
+   from the same constant, with code spans instead of double quotes. Deleting the file switches
+   this level off; nothing detects that.
+
+Each file is reported on stdout as soon as it is handled – `Created <file>…`, `Updated
+.claude/settings.json: …`, `TODO.yaml: already an offscope log.`, `.claude/settings.json: already
+set up.`, `.claude/rules/offscope.md: exists, left as it is.` – so after a refusal (exit 1) or a
+failed write (exit 2) the output still lists what was done before the message; running the command
+again completes the rest. Then, on stderr, when git is installed and the directory is inside a
+work tree (git runs without a shell):
+
+- below the top of the work tree (`git rev-parse --show-prefix` is not empty):
+  `Note: this directory is not the top of its git work tree. Claude Code reads .claude/settings.json and .claude/rules/ in the directory a session starts in: start sessions here for this setup to apply.`
+- when git ignores one of the two files (`git check-ignore`; a tracked file never counts):
+  `Note: git ignores .claude/settings.json and .claude/rules/offscope.md, so the other developers will not get them. Commit them with "git add --force", or change the ignore rule.`
+
+The files are written in both cases. When a file was created or changed, the output ends with a
+blank line and a paragraph for the commit or pull request that introduces offscope – the first
+thing the other developers see:
+
+```text
+For the commit or pull request that adds this:
+  This repository now logs out-of-scope findings in TODO.yaml with offscope (https://github.com/regoczy/offscope). Claude Code sessions follow the convention from .claude/rules/offscope.md; nothing has to be installed. Optional: the offscope plugin checks the log after every edit and names the open entries of a touched file. After opening the repository in Claude Code once: claude plugin install offscope@offscope
+```
+
+A second run on a set-up repository changes nothing and prints no paragraph. Exit 0 when every file
+ends up in place.
+
+What a collaborator gets (tried on Windows with Claude Code 2.1.347; see the
+[plan's PF0 result](plans/2026-12-14-plugin-first-onboarding.md)): once the folder is trusted,
+Claude Code adds the marketplace from `extraKnownMarketplaces` by itself, but neither installs the
+plugin nor says anything; `claude plugin install offscope@offscope` installs it in one step. The
+rule file works without it.
 
 ### `add`
 
@@ -923,7 +1011,8 @@ log or removed both lines is reported. The log is found as the CLI finds it
 - **`SessionStart`** (every source): from `cwd`, the nearest log. Without one: nothing.
   Otherwise four lines on stdout, which Claude Code adds to the session's context: that the
   repository logs findings with offscope and the counts (`TODO.yaml: 2 open (1 blocked), 1
-  wontfix.`, or `TODO.yaml has 1 error now; run "offscope check" …`); the rule in one sentence;
+  wontfix.`, or `TODO.yaml has 1 error now; run "offscope check" …`); the rule in two sentences
+  (the same text as the rule file of [init --claude](#init---claude));
   where the full convention is (the `offscope:log` skill, `offscope guide`); and the command that
   runs the CLI: `Run offscope as: node '<path>/dist/offscope.mjs' <command>` - the hook's own
   script, with forward slashes, single-quoted (double-quoted if the path contains a single quote),
@@ -993,6 +1082,18 @@ The package root is the plugin root:
 - `skills/fix/SKILL.md` - `/offscope:fix <id>`, invoked by the user: read the entry (`render
   --format md --id`), stop for `wontfix` and ask for `blocked`, check that the finding still
   holds, plan, implement and verify the fix, and `resolve` it in the same change.
+- `skills/init/SKILL.md` - `/offscope:init`, model-invoked, so that "set up offscope here" works
+  too; its description starts with the condition: "Only when the user asks to set up offscope
+  (the out-of-scope findings log) in this repository; not otherwise." It runs
+  [init --claude](#init---claude) with the plugin's CLI in the directory where sessions start,
+  reports each file and note, stops on a refusal, hands the user the paragraph for the commit or
+  pull request (and uses it when asked to commit or open one; it does not commit by itself),
+  suggests committing the three files together, and points to the README's CI section. The rules
+  live in the CLI; the skill only runs it.
+- `skills/view/SKILL.md` - `/offscope:view`, invoked by the user only
+  (`disable-model-invocation: true`): runs `view` and gives the page's path, so a user reads the
+  log without knowing the CLI's path. There is no `/offscope:list`: asking a session "what is
+  open?" does that.
 
 The plugin always runs the CLI of its own package; `dist/` is built, not committed. During
 development: `npm run build`, then `claude --plugin-dir <this repository>`.
@@ -1013,7 +1114,7 @@ The npm package `offscope` is the CLI and the plugin at once:
 - Contents (the `files` allow-list, plus what npm always adds): `dist/offscope.mjs`,
   `dist/THIRD-PARTY-NOTICES.txt`, `schema/offscope.v1.schema.json`, `.claude-plugin/plugin.json`,
   `.claude-plugin/icon.png`, `hooks/hooks.json`, `skills/log/SKILL.md`, `skills/fix/SKILL.md`,
-  `README.md`, `LICENSE`, `CHANGELOG.md`, `package.json`. A smoke test compares the packed file
+  `skills/init/SKILL.md`, `skills/view/SKILL.md`, `README.md`, `LICENSE`, `CHANGELOG.md`, `package.json`. A smoke test compares the packed file
   list with this one.
 - No runtime dependencies: `yaml` and `zod` are bundled into `dist/offscope.mjs` (about 680 kB,
   unminified; zod is imported as a namespace, `import * as z`, so that its unused locales are
@@ -1227,3 +1328,14 @@ the reason.
 | 93 | TODO-15 | Messages that count errors agree the pronoun with the count (`1 error; fix it`), through one helper (`errorCount`). | Four messages said "1 error ... fix them". |
 | 94 | TODO-17 | The standard header separates its hints with ` \| ` instead of U+00B7; a new log is ASCII only. Existing logs keep their header. | Windows PowerShell 5.1 garbles the character, and a read-modify-write there double-encodes it; nothing checks the header. |
 | 95 | TODO-19 | The `SessionStart` text gains a fifth line when the project's `node_modules/offscope` has another version than the plugin's CLI; there is no check of the registry. | Decision 69 makes the session run the plugin's CLI while scripts and CI run the dependency; a file read finds the mismatch without network access (D7). |
+| 96 | PF1 | `init --claude` writes `.claude/settings.json` and `.claude/rules/offscope.md`: the first project files offscope writes besides the log (and `render -o`/`view -o` outputs). Decided by the user (plugin-first plan, decisions 2, 3, PD2–PD4). | Installing the plugin and one command is the whole setup; the convention reaches the other developers with the repository, without an install. |
+| 97 | PF1 | The settings declare the marketplace (`extraKnownMarketplaces`, GitHub `regoczy/offscope`) besides enabling the plugin; the install line everywhere is `claude plugin install offscope@offscope`. Settled by PF0 with the user. | PF0: with the entry, Claude Code adds the marketplace for a collaborator by itself, so installing is one command; with or without it, Claude Code neither installs the plugin nor says anything. |
+| 98 | PF1 | The convention goes into a rule file of offscope's own; `CLAUDE.md` is never read or written; an existing rule file is not touched, and a deleted one is not detected. Decided by the user (plan decision 8, PD4). | `CLAUDE.md` is the team's file. PF1 tried a rule file in the terminal and in the VS Code extension: in a trusted folder it is loaded like `CLAUDE.md` and a session without the plugin followed it; in an untrusted folder neither file is loaded. |
+| 99 | PF1 | The hooks stay silent without a log, and no code tells a developer without the plugin about it: the rule file, the pull request paragraph and the README do. Decided by the user (plan decision 5, PD1). | A plugin that speaks in every repository is worse than one setup command; a note from `add` needed too much machinery for one sentence. |
+| 100 | PF1 | `init --claude` keeps an existing offscope log (the marker line of decision 68, not validated) and refuses any other `TODO.yaml` and a name that differs only in case, as plain `init` does. Decided by the user (PD8). | The setup must work in a repository that already logs findings, and must not wire up another tool's file. |
+| 101 | PF1 | `--claude` excludes `--file`; below the top of a work tree the files are written with a note, not refused. Decided by the user (PD9). | Claude Code reads the settings only where a session starts, which may be a package of a monorepo. |
+| 102 | PF1 | `.claude/settings.json` is changed by inserting text and verified by parsing the result; a layout it cannot handle is refused, not re-serialised. A one-member one-line object gets `, ` between members when its brace or its colon is followed by a space. Decided by the user (PD10). | The principle of decision 15: the team's file keeps every byte it had. With one member there is no separator to copy. |
+| 103 | PF1 | Files are handled in the order log, settings, rule file and reported as they are done; a refusal or a failed write leaves the earlier ones in place and listed. Decided by the user (PD11). | Running the command again completes the rest; undoing would need writes that can fail too. |
+| 104 | PF1 | Wiring files that git ignores are written and named in a note; a tracked file is never reported. Decided by the user (PD12). | A developer may want them local; the note keeps it from being a surprise. Without git there is nothing to ask. |
+| 105 | PF1 | The rule file writes one sentence per line, and the rule with code spans instead of the double quotes of the session-start text; both come from one constant (`RULE_SENTENCES`). | One source for the rule (plan step 2); a sentence wrapped at a column could not be compared with the hook's. |
+| 106 | PF1 | `/offscope:init` is model-invoked with its condition first in its description; `/offscope:view` is invoked by the user only; there is no `/offscope:list`. Decided by the user (PD5, PD6). | "Set up offscope here" in plain words should work; reading the log is a user's action, and "what is open?" is answered by asking a session. |

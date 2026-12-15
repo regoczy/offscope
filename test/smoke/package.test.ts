@@ -34,7 +34,9 @@ const PACKAGE_FILES = [
   'package.json',
   'schema/offscope.v1.schema.json',
   'skills/fix/SKILL.md',
+  'skills/init/SKILL.md',
   'skills/log/SKILL.md',
+  'skills/view/SKILL.md',
 ];
 
 /** npm's own entry script, run with this Node: no shell, also on Windows. */
@@ -196,7 +198,7 @@ describe('the installed package as a plugin directory', () => {
       readFileSync(join(pluginRoot, '.claude-plugin', 'plugin.json'), 'utf8'),
     ) as { name: string; version: string };
     expect(manifest).toMatchObject({ name: 'offscope', version: PKG.version });
-    for (const skill of ['log', 'fix']) {
+    for (const skill of ['log', 'fix', 'init', 'view']) {
       expect(existsSync(join(pluginRoot, 'skills', skill, 'SKILL.md'))).toBe(true);
     }
     const log = readFileSync(join(pluginRoot, 'skills', 'log', 'SKILL.md'), 'utf8');

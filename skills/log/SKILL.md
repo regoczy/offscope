@@ -95,6 +95,8 @@ notes: Disable the button while the request is pending.
 - `offscope check` - validate the log; run it after editing `TODO.yaml` by hand.
 - `offscope history [<id>]` - resolved entries, read from git history.
 - `offscope guide` - this text.
+- `offscope init --claude` - set a repository up: `TODO.yaml`, the offscope plugin in
+  `.claude/settings.json` and this convention in `.claude/rules/offscope.md`.
 
 Text and status changes are made by hand in `TODO.yaml`; never change `id`, `logged` or
 `next_id` by hand, and never add or delete entries by hand.

@@ -51,12 +51,20 @@ const str = (v: Values[string]) => (typeof v === 'string' ? v : undefined);
 const COMMANDS: Record<string, Command> = {
   init: {
     summary: 'Create an empty TODO.yaml in the working directory',
-    usage: 'offscope init [--file <path>]',
-    details: 'Refuses (exit 1) when the file already exists.',
-    options: {},
+    usage: 'offscope init [--claude] [--file <path>]',
+    details: `Refuses (exit 1) when the file already exists.
+
+Options:
+  --claude  Set the repository up for Claude Code as well: create TODO.yaml unless an offscope
+            log is there already, enable the offscope plugin in .claude/settings.json, and add
+            the convention as .claude/rules/offscope.md, which every session loads, with or
+            without the plugin. Existing files keep their content; prints a paragraph for the
+            commit or pull request when it changed something. Run it where sessions start, the
+            top of the repository; not with --file.`,
+    options: { claude: { type: 'boolean' } },
     run: (ctx, values, positionals) => {
       noPositionals('init', positionals);
-      return init(ctx, { file: str(values.file) });
+      return init(ctx, { file: str(values.file), claude: values.claude === true });
     },
   },
   add: {

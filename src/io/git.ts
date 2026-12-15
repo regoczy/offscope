@@ -172,3 +172,28 @@ export async function changedPaths(file: string, source: ChangeSource): Promise<
 }
 
 const unique = (paths: readonly string[]) => [...new Set(paths)];
+
+/** Where a directory is in git, for `init --claude`; null when it is not in a work tree. */
+export interface WorkTreePlace {
+  /** The directory's path below the top of the work tree (`packages/web/`); empty at the top. */
+  prefix: string;
+  /** Those of the given paths (relative to the directory) that git ignores and does not track. */
+  ignored: string[];
+}
+
+/**
+ * Whether `dir` is the top of a git work tree, and which of `paths` git would leave out of a
+ * commit. Null when git is not installed or `dir` is not inside a work tree.
+ */
+export async function workTreePlace(
+  dir: string,
+  paths: readonly string[],
+): Promise<WorkTreePlace | null> {
+  const git = (args: string[]) => runGit(args, dir, GIT_ENV);
+  const place = await git(['rev-parse', '--is-inside-work-tree', '--show-prefix']);
+  const [inside, prefix = ''] = place.stdout.split(/\r?\n/);
+  if (!place.ok || inside !== 'true') return null;
+  // Exit 1 means "none is ignored"; tracked files are never reported.
+  const ignored = await git(['check-ignore', '--', ...paths]);
+  return { prefix, ignored: ignored.stdout.split(/\r?\n/).filter((p) => p !== '') };
+}

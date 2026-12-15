@@ -1,7 +1,7 @@
 # Plugin-first onboarding: plan
 
 - **Date:** 2026-12-14
-- **Status:** Not started – see the [progress table](#progress-table).
+- **Status:** In progress (PF0 and PF1 done) – see the [progress table](#progress-table).
 - **Resolves:** TODO-13, TODO-14.
 - **Order:** after A1 (done-day pilot) and before A2 (app-skeleton) of the
   [master plan](2026-12-13-OFFSCOPE_MASTER_PLAN.md). A1 shows the tool in real use first; A2 is the
@@ -156,7 +156,7 @@ what it relies on once more.
 | Step | Title | Kind | Depends on | Done |
 |---|---|---|---|---|
 | PF0 | Experiment: what a collaborator gets from the project's settings | experiment | – | ☑ |
-| PF1 | `init --claude`, `/offscope:init`, `/offscope:view` | build | A1, PF0 | ☐ |
+| PF1 | `init --claude`, `/offscope:init`, `/offscope:view` | build | A1, PF0 | ☑ |
 | PF2 | README and docs: plugin first, team setup, 0.2.0 | build | PF1 | ☐ |
 | PF-P | Publish 0.2.0 (user action) | release | PF2 | ☐ |
 | PF-A | First real use of the new onboarding in a further project | rollout | PF-P | ☐ |
@@ -269,6 +269,39 @@ every developer's machine (a dev dependency, a committed bundle, or `npx` on eve
 developer who also has the plugin would get every message twice. A note from `add` that tells a
 developer without the plugin about it, and a `check` warning for a missing rule file (both
 considered on 2026-12-15 and dropped).
+
+#### Implementation notes (2026-12-15)
+
+Order: step 1 (facts, then the rule-file trial with the user), the texts and the settings merge in
+the core, the git question, the command, the skills, the tests, the spec.
+
+- **Facts, re-read 2026-12-15** (`memory.md`, `settings.md`, `skills.md`, `plugins-reference.md`):
+  as listed above. Rules without `paths` load at launch "with the same priority as
+  `.claude/CLAUDE.md`"; `.claude/settings.json` is read from the session's primary working
+  directory; `${CLAUDE_PLUGIN_ROOT}` is substituted in skill content; `disable-model-invocation`
+  keeps a skill from being loaded by Claude.
+- **Rule-file trial** (Claude Code 2.1.347, Windows; the plugin switched off with `false` in
+  `.claude/settings.local.json`, as a developer who declines it would):
+  - In an **untrusted** folder no project instruction file is loaded at all – neither the rule
+    file nor a `CLAUDE.md` – in print mode and in the VS Code extension alike. The first VS Code
+    attempt failed this way; it says nothing about rules.
+  - In a **trusted** folder the rule file is loaded like `CLAUDE.md`: in print mode (terminal) and
+    in the VS Code extension (tried by the user: both files listed). A print-mode session asked
+    only to add a JSDoc comment logged the `parseInt` bug next to it with `offscope add` (`npx`)
+    and told the user, from the rule file alone. PD4 stands; the `CLAUDE.md` fallback is not
+    needed.
+  - A `claude` started from inside a Claude Code session inherits `CLAUDE_CODE_*` variables; the
+    trials ran with them unset. Trust is per folder and is inherited by subfolders, so the trials
+    ran in a nested repository inside this (trusted) checkout and were deleted afterwards.
+- **Deviations** (spec decisions 96–106 record PD1–PD12 as built): the rule file writes one
+  sentence per line instead of the draft's wrapping, so that its rule can be compared with the
+  session-start text (decision 105); in a one-line object with one member the separator `, ` is
+  inferred from the spacing of its brace or colon (decision 102).
+- `git check-ignore -z` needs `--stdin`; the command passes the two fixed paths as arguments and
+  reads plain lines.
+- By hand: `claude -p "Set up offscope in this repository." --plugin-dir .` in a fresh nested
+  repository chose `/offscope:init`, ran `init --claude`, listed the three files, gave the
+  paragraph and the CI pointer, and did not commit.
 
 ### PF2 – README and docs
 

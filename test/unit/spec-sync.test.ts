@@ -1,7 +1,8 @@
-// The diagnostics table in docs/spec.md is the documented contract; it must list exactly the codes
-// the implementation can produce, with the same severity and rule.
+// The documented contracts in docs/spec.md: the diagnostics table must list exactly the codes the
+// implementation can produce, and the texts of init --claude are quoted as the code writes them.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { pullRequestParagraph, ruleFileText } from '../../src/core/claude';
 import { CODES } from '../../src/core/diagnostics';
 
 const spec = readFileSync(new URL('../../docs/spec.md', import.meta.url), 'utf8');
@@ -28,5 +29,17 @@ describe('docs/spec.md', () => {
       ]),
     );
     expect(specCodes()).toEqual(expected);
+  });
+
+  it('quotes the rule file and the pull request paragraph of init --claude as written', () => {
+    const section = spec
+      .replace(/\r\n/g, '\n')
+      .split(/^### /m)
+      .find((s) => s.startsWith('`init --claude`'));
+    if (!section) throw new Error('docs/spec.md has no "### `init --claude`" section');
+    const fenced = (lang: string) =>
+      new RegExp('\n```' + lang + '\n([\\s\\S]*?)```\n').exec(section)?.[1];
+    expect(fenced('markdown')).toBe(ruleFileText());
+    expect(fenced('text')).toBe(`${pullRequestParagraph()}\n`);
   });
 });

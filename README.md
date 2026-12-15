@@ -238,7 +238,7 @@ Out-of-scope findings go into TODO.yaml with offscope; `npx offscope guide` prin
 
 | Command | Purpose |
 |---|---|
-| `offscope init` | Create an empty `TODO.yaml` in the working directory. |
+| `offscope init [--claude]` | Create an empty `TODO.yaml` in the working directory; with `--claude`, also enable the plugin in `.claude/settings.json` and add the convention as `.claude/rules/offscope.md` (existing files keep their content). |
 | `offscope check [--strict] [--base <ref>] [--no-git] [--json]` | Validate the log; with `--base`, also against the merge base with `<ref>`. |
 | `offscope add [--from <file>]` | Add one entry from a YAML or JSON mapping on stdin (or a file); prints the id. |
 | `offscope resolve <id>…` | Delete fixed entries and unblock the entries that waited on them. |

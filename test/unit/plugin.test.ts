@@ -1,6 +1,14 @@
 // The guide text, the plugin's files, and the pure part of the hook.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import {
+  INSTALL_COMMAND,
+  RULE_FILE,
+  RULE_SENTENCES,
+  pullRequestParagraph,
+  ruleFileText,
+  ruleMarkdown,
+} from '../../src/core/claude';
 import { GUIDE_TEXT, RUN_OFFSCOPE } from '../../src/core/guide';
 import {
   EDIT_TOOLS,
@@ -78,6 +86,75 @@ describe('skills/fix/SKILL.md', () => {
     expect(skill).toContain(PLUGIN_CLI);
     expect(skill).toContain('offscope resolve $ARGUMENTS');
     expect(skill).toMatch(/^[\x20-\x7e\n]*$/);
+  });
+});
+
+describe('skills/init/SKILL.md', () => {
+  const skill = read('skills/init/SKILL.md');
+
+  it('runs init --claude with the plugin CLI and is offered only when asked for', () => {
+    expect(skill).toMatch(/^---\nname: init\ndescription: >-\n/);
+    // The condition comes first: the listing shows the description in every session.
+    expect(skill).toMatch(
+      /\ndescription: >-\n {2}Only when the user asks to set up offscope .*\n.*not otherwise\./,
+    );
+    expect(skill).not.toContain('disable-model-invocation');
+    expect(skill).toContain(`${PLUGIN_CLI} init --claude`);
+    expect(skill).toContain('https://github.com/regoczy/offscope#ci');
+    expect(skill).toMatch(/^[\x20-\x7e\n]*$/);
+  });
+});
+
+describe('skills/view/SKILL.md', () => {
+  const skill = read('skills/view/SKILL.md');
+
+  it('runs view with the plugin CLI and is invoked by the user only', () => {
+    expect(skill).toMatch(/^---\nname: view\n/);
+    expect(skill).toContain('disable-model-invocation: true');
+    expect(skill).toContain(`${PLUGIN_CLI} view`);
+    expect(skill).toMatch(/^[\x20-\x7e\n]*$/);
+  });
+});
+
+describe('the rule file and the pull request paragraph', () => {
+  const rule = ruleFileText();
+
+  it('states the rule exactly as the session-start text does', () => {
+    const start = sessionStartText({
+      file: 'TODO.yaml',
+      command: "node 'x'",
+      errors: 0,
+      counts: null,
+      version: '0.2.0',
+      dependency: null,
+    });
+    expect(start.split('\n')[1]).toBe(RULE_SENTENCES);
+    expect(rule).toContain(`\n${ruleMarkdown()}\n`);
+    const back = ruleMarkdown().replace(/`/g, '"').replace(/\n/g, ' ');
+    expect(back).toBe(RULE_SENTENCES);
+  });
+
+  it('works without the plugin, and names the plugin as optional with its install line', () => {
+    expect(rule).toMatch(/^# Out-of-scope findings\n\n/);
+    expect(rule).toContain('`npx --yes offscope <command>`');
+    expect(rule).toContain('`npx --yes offscope guide`');
+    expect(rule).toContain('The offscope plugin for Claude Code is optional');
+    expect(rule).toContain(`\`${INSTALL_COMMAND}\``);
+    expect(INSTALL_COMMAND).toBe('claude plugin install offscope@offscope');
+    expect(rule).toContain('`.claude/settings.local.json`');
+    expect(rule).toMatch(/^[\x20-\x7e\n]*\n$/);
+  });
+
+  it('gives the pull request one paragraph that names the rule file and the install line', () => {
+    const paragraph = pullRequestParagraph();
+    const lines = paragraph.split('\n');
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toBe('For the commit or pull request that adds this:');
+    expect(lines[1]).toMatch(/^ {2}This repository now logs out-of-scope findings in TODO\.yaml/);
+    expect(lines[1]).toContain(RULE_FILE);
+    expect(lines[1]).toContain('nothing has to be installed');
+    expect(lines[1]?.endsWith(INSTALL_COMMAND)).toBe(true);
+    expect(paragraph).toMatch(/^[\x20-\x7e\n]*$/);
   });
 });
 

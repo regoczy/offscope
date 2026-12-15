@@ -2,6 +2,7 @@
  * The pure part of `offscope hook`: reading the hook input Claude Code sends on stdin, and the
  * texts the hook gives back. The command in src/commands/hook.ts does the I/O.
  */
+import { RULE_SENTENCES } from './claude';
 import { show } from './diagnostics';
 import { errorCount } from './text';
 
@@ -116,7 +117,7 @@ export function sessionStartText(facts: SessionStartFacts): string {
       : `${file}: ${counts ?? 'no entries'}.`;
   return [
     `This repository logs out-of-scope findings with offscope. ${state}`,
-    'A bug or improvement outside your current task is not fixed on the spot and not dropped: log it with "offscope add" and tell the user. Fixing an entry means "offscope resolve <id>" in the same change.',
+    RULE_SENTENCES,
     'The full convention: the offscope:log skill, or "offscope guide".',
     `Run offscope as: ${command} <command>`,
     ...(dependency !== null && dependency.version !== version
