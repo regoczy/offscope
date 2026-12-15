@@ -4,6 +4,7 @@ import {
   chmodSync,
   closeSync,
   fsyncSync,
+  linkSync,
   openSync,
   readFileSync,
   readdirSync,
@@ -124,19 +125,9 @@ export async function replaceFile(path: string, content: string, shown = path): 
     throw new FileError(`cannot write ${shown}: ${describeFsError(error)}`);
   }
   removeLeftovers(target);
-  const temp = join(
-    dirname(target),
-    `.${basename(target)}.offscope-${process.pid}-${randomBytes(4).toString('hex')}.tmp`,
-  );
+  const temp = tempPath(target);
   try {
-    const fd = openSync(temp, 'wx', mode & 0o777);
-    try {
-      // Unlike a single writeSync call, writeFileSync writes until every byte is written.
-      writeFileSync(fd, content, 'utf8');
-      fsyncSync(fd);
-    } finally {
-      closeSync(fd);
-    }
+    writeNew(temp, content, mode & 0o777);
     if (process.platform !== 'win32') chmodSync(temp, mode & 0o7777);
     for (let attempt = 0; ; attempt += 1) {
       try {
@@ -155,6 +146,93 @@ export async function replaceFile(path: string, content: string, shown = path): 
       // It was never created, or it is gone already.
     }
     throw new FileError(`cannot write ${shown}: ${describeFsError(error)}; it is unchanged.`);
+  }
+}
+
+/** A temporary file next to `target`, named so that `removeLeftovers` recognises it. */
+function tempPath(target: string): string {
+  return join(
+    dirname(target),
+    `.${basename(target)}.offscope-${process.pid}-${randomBytes(4).toString('hex')}.tmp`,
+  );
+}
+
+/** Writes a file that must not exist yet, flushed to disk. */
+function writeNew(path: string, content: string, mode = 0o666): void {
+  const fd = openSync(path, 'wx', mode);
+  try {
+    // Unlike a single writeSync call, writeFileSync writes until every byte is written.
+    writeFileSync(fd, content, 'utf8');
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** Errors of a hard link on a file system that has none; the create then writes in place. */
+const NO_LINKS = new Set(['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EMLINK', 'EXDEV']);
+
+/**
+ * Creates a file that must not exist yet, atomically and without ever overwriting one: the content
+ * goes to a temporary file in the same directory, which is then hard-linked to the path (a link
+ * fails when the path exists, even in a race) and removed. Either the whole file is there or
+ * nothing is. On a file system without hard links the file is written in place, exclusively, and
+ * removed again when the write fails. 'exists' when something is at the path already.
+ */
+export function createFile(path: string, content: string, shown = path): 'created' | 'exists' {
+  const fail = (error: unknown) =>
+    new FileError(`cannot create ${shown}: ${describeFsError(error)}`);
+  removeLeftovers(path);
+  const temp = tempPath(path);
+  let written = false;
+  let linked: 'created' | 'exists' | null = null;
+  try {
+    writeNew(temp, content);
+    written = true;
+    linkSync(temp, path);
+    linked = 'created';
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code ?? '';
+    if (!written) throw fail(error);
+    if (code === 'EEXIST') linked = 'exists';
+    else if (!NO_LINKS.has(code)) throw fail(error);
+  } finally {
+    try {
+      unlinkSync(temp);
+    } catch {
+      // It was never created.
+    }
+  }
+  return linked ?? createInPlace(path, content, fail);
+}
+
+/** The fallback of `createFile`: an exclusive write in place, removed again when it fails. */
+function createInPlace(
+  path: string,
+  content: string,
+  fail: (error: unknown) => FileError,
+): 'created' | 'exists' {
+  let opened = false;
+  try {
+    const fd = openSync(path, 'wx');
+    opened = true;
+    try {
+      writeFileSync(fd, content, 'utf8');
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    return 'created';
+  } catch (error) {
+    if (!opened && (error as NodeJS.ErrnoException).code === 'EEXIST') return 'exists';
+    if (opened) {
+      try {
+        unlinkSync(path);
+      } catch {
+        // Nothing more to do; the message names the file.
+      }
+    }
+    throw fail(error);
   }
 }
 

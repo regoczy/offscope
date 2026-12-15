@@ -265,8 +265,9 @@ Options:
     summary: 'Print the logging convention, written for a coding agent',
     usage: 'offscope guide',
     details: `When to log an out-of-scope finding, how to fill each field, and the commands. The
-offscope plugin for Claude Code ships the same text as its "log" skill; without the plugin, point
-the agent instructions of a project (CLAUDE.md, AGENTS.md) at "offscope guide".`,
+offscope plugin for Claude Code ships the same text as its "log" skill, and
+"offscope init --claude" points every Claude Code session at it. For other coding agents, point
+the agent instructions of the project (AGENTS.md, for example) at "offscope guide".`,
     options: {},
     run: (ctx, _values, positionals) => {
       noPositionals('guide', positionals);

@@ -18,7 +18,7 @@ no build at all.
 ## Get started with Claude Code
 
 You need Node 22 or later on the `PATH`. Install the plugin from a shell (Claude Code 2.1.292 or
-later):
+later; [older versions](https://github.com/regoczy/offscope/blob/main/docs/setup.md#claude-code-before-21292)):
 
 ```sh
 claude plugin install offscope --marketplace regoczy/offscope
@@ -36,7 +36,8 @@ Then start a Claude Code session at the top of the repository and type:
 
 (or ask it to "set up offscope here"). It creates `TODO.yaml`, enables the plugin in
 `.claude/settings.json` and adds the convention as `.claude/rules/offscope.md`; existing files keep
-their content. It ends with a paragraph for the commit that adds them. That is the whole setup.
+their content. It ends with a paragraph for the commit that adds them. That is the whole setup:
+the session that ran it follows the convention from then on, and so does every later session.
 
 ## What happens then
 

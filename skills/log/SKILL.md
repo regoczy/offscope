@@ -81,7 +81,7 @@ notes: Disable the button while the request is pending.
 
 ## Commands
 
-`offscope` below stands for the way this project runs it: `npx offscope` when offscope is a dev dependency of the project, plain `offscope` when it is installed globally, or the command that the offscope plugin names at session start.
+`offscope` below stands for the way this project runs it: the command that the offscope plugin names at session start, `npx offscope` when offscope is a dev dependency of the project, plain `offscope` when it is installed globally, or `npx --yes offscope` otherwise.
 
 - `offscope add` - add one entry, read as YAML or JSON from standard input (or
   `--from <file>`); prints the new id. From a POSIX shell: `offscope add <<'EOF'` ... `EOF`.

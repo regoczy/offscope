@@ -222,6 +222,120 @@ describe('offscope init --claude', () => {
     expect(existsSync(join(sub, RULE))).toBe(true);
   });
 
+  // Review PF, F2: the log above is what the CLI and the hooks use in a subdirectory.
+  it('refuses in a subdirectory when the repository above has a log, writing nothing', async () => {
+    const dir = tempDir();
+    initRepo(dir);
+    writeFileSync(join(dir, 'TODO.yaml'), emptyLog());
+    const sub = join(dir, 'packages', 'web');
+    mkdirSync(sub, { recursive: true });
+    const result = await runCli(['init', '--claude'], sub, gitEnv());
+    expect(result).toMatchObject({ code: 1, stdout: '' });
+    expect(result.stderr).toBe(
+      'offscope: ../../TODO.yaml is the log for this directory; nothing was changed. Run "offscope init --claude" in ../.. to set up that log, or, for a separate log here, create it with "offscope init" first.\n',
+    );
+    expect(readdirSync(sub)).toEqual([]);
+
+    // A separate log that is wanted: plain init first, then init --claude keeps it.
+    expect((await runCli(['init'], sub)).code).toBe(0);
+    const again = await runCli(['init', '--claude'], sub, gitEnv());
+    expect(again.code).toBe(0);
+    expect(again.stdout.split('\n')[0]).toBe('TODO.yaml: already an offscope log.');
+  });
+
+  it('refuses below a log without git too, but not at the top of a repository', async () => {
+    const dir = tempDir();
+    writeFileSync(join(dir, 'TODO.yaml'), emptyLog());
+    mkdirSync(join(dir, 'sub'));
+    const result = await runCli(['init', '--claude'], join(dir, 'sub'));
+    expect(result.code).toBe(1);
+    expect(result.stderr).toMatch(/^offscope: \.\.\/TODO\.yaml is the log for this directory;/);
+
+    // A nested repository is a repository of its own; a TODO.yaml of another tool is no log.
+    const nested = join(dir, 'nested');
+    mkdirSync(nested);
+    initRepo(nested);
+    expect((await runCli(['init', '--claude'], nested, gitEnv())).code).toBe(0);
+    const other = tempDir();
+    writeFileSync(join(other, 'TODO.yaml'), 'tasks: []\n');
+    mkdirSync(join(other, 'sub'));
+    expect((await runCli(['init', '--claude'], join(other, 'sub'))).code).toBe(0);
+  });
+
+  // Review PF, F3.
+  it('fills an empty rule file and keeps one with content', async () => {
+    const dir = tempDir();
+    writeFiles(dir, { [RULE]: ' \r\n' });
+    const result = await runCli(['init', '--claude'], dir);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain(
+      'Filled .claude/rules/offscope.md, which was empty: the convention for every Claude Code session here.',
+    );
+    expect(readIn(dir, RULE)).toBe(ruleFileText());
+    expect(readdirSync(join(dir, '.claude', 'rules'))).toEqual(['offscope.md']);
+  });
+
+  it('fails when the rule file is not a file, after handling the rest', async () => {
+    const dir = tempDir();
+    mkdirSync(join(dir, '.claude', 'rules', 'offscope.md'), { recursive: true });
+    const result = await runCli(['init', '--claude'], dir);
+    expect(result.code).toBe(2);
+    expect(result.stdout).toContain('Created .claude/settings.json');
+    expect(result.stderr).toBe(
+      'offscope: cannot create .claude/rules/offscope.md: something that is not a file is in its place; remove it, then run "offscope init --claude" again.\n',
+    );
+  });
+
+  it('leaves no temporary file next to the files it creates', async () => {
+    const dir = tempDir();
+    expect((await runCli(['init', '--claude'], dir)).code).toBe(0);
+    expect(readdirSync(dir).sort()).toEqual(['.claude', 'TODO.yaml']);
+    expect(readdirSync(join(dir, '.claude')).sort()).toEqual(['rules', 'settings.json']);
+    expect(readdirSync(join(dir, '.claude', 'rules'))).toEqual(['offscope.md']);
+  });
+
+  // Review PF, F4.
+  it('notes the errors of an existing log, and sets up the rest', async () => {
+    const dir = tempDir();
+    writeFileSync(join(dir, 'TODO.yaml'), 'version: "3"\nservices: []\n');
+    const result = await runCli(['init', '--claude'], dir);
+    expect(result.code).toBe(0);
+    expect(result.stdout.split('\n')[0]).toBe('TODO.yaml: already an offscope log.');
+    expect(result.stderr).toMatch(/^Note: TODO\.yaml has \d+ errors?; run "offscope check"\.\n$/);
+    expect(existsSync(join(dir, RULE))).toBe(true);
+  });
+
+  // Review PF, F5.
+  it('names the encoding of a TODO.yaml that is not UTF-8', async () => {
+    const dir = tempDir();
+    writeFileSync(join(dir, 'TODO.yaml'), Buffer.from('﻿version: 1\r\n', 'utf16le'));
+    const result = await runCli(['init', '--claude'], dir);
+    expect(result).toMatchObject({ code: 1, stdout: '' });
+    expect(result.stderr).toBe(
+      'offscope: TODO.yaml cannot be read: the file is UTF-16 (it starts with a UTF-16 byte order mark); offscope reads UTF-8 only. Save the file as UTF-8, changing nothing else. Nothing was changed.\n',
+    );
+    expect(existsSync(join(dir, '.claude'))).toBe(false);
+  });
+
+  it('names a file that is in the way of the .claude directories', async () => {
+    const dir = tempDir();
+    writeFileSync(join(dir, '.claude'), '');
+    const result = await runCli(['init', '--claude'], dir);
+    expect(result.code).toBe(2);
+    expect(result.stdout).toBe('Created TODO.yaml.\n');
+    expect(result.stderr).toBe(
+      'offscope: cannot create the directory .claude: .claude is a file; move it away, then run "offscope init --claude" again.\n',
+    );
+
+    const other = tempDir();
+    writeFiles(other, { '.claude/settings.json': '{}\n', '.claude/rules': '' });
+    const second = await runCli(['init', '--claude'], other);
+    expect(second.code).toBe(2);
+    expect(second.stderr).toBe(
+      'offscope: cannot create the directory .claude/rules: .claude/rules is a file; move it away, then run "offscope init --claude" again.\n',
+    );
+  });
+
   it('notes the files that git ignores, and writes them anyway', async () => {
     const dir = tempDir();
     initRepo(dir);

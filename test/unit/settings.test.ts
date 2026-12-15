@@ -147,6 +147,14 @@ describe('mergeClaudeSettings', () => {
 
     const emptyInside = '{"enabledPlugins": {}}';
     expect(updated(emptyInside)).toMatch(/^\{"enabledPlugins": \{"offscope@offscope": true\}, /);
+
+    // An empty object takes the separators of its parent (review PF, F8).
+    expect(updated('{"enabledPlugins":{}}')).toBe(
+      '{"enabledPlugins":{"offscope@offscope":true},"extraKnownMarketplaces":{"offscope":{"source":{"source":"github","repo":"regoczy/offscope"}}}}',
+    );
+    expect(updated('{"model":"opus" ,"enabledPlugins":{}}')).toMatch(
+      /^\{"model":"opus" ,"enabledPlugins":\{"offscope@offscope":true\} ,"extraKnownMarketplaces":/,
+    );
   });
 
   it('keeps strings with braces, quotes and escapes intact', () => {

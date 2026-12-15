@@ -6,6 +6,16 @@ package, monorepos, git hooks, CI, editors and other coding agents. offscope is 
 runtime dependencies, and only Node 22 or later is needed on the machine. Pick the wiring that
 matches the project; in every case, `offscope check` is what keeps the log valid.
 
+## Claude Code before 2.1.292
+
+The README's one-step install needs Claude Code 2.1.292 or later. On an older version, add the
+marketplace first, then install the plugin from it:
+
+```sh
+claude plugin marketplace add regoczy/offscope
+claude plugin install offscope@offscope
+```
+
 ## An npm project
 
 Install it as a dev dependency and create the log (skip `init` if the log exists):

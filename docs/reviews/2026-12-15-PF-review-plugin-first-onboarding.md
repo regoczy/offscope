@@ -102,7 +102,7 @@ is substituted in skill content – tell this session that the repository has a 
 `node "${CLAUDE_PLUGIN_ROOT}/dist/offscope.mjs" <command>`. Adjust the test that pins the skill, the
 README sentence if its promise changes, and the plugin section of the spec.
 
-**Fix pass:**
+**Fix pass:** fixed. Step 5 of `skills/init/SKILL.md`: after exit 0 the session that ran it follows the `offscope:log` skill from then on and runs offscope as `node "${CLAUDE_PLUGIN_ROOT}/dist/offscope.mjs" <command>`. README: "the session that ran it follows the convention from then on, and so does every later session". Test: `test/unit/plugin.test.ts`. Spec: plugin section, decision 113.
 
 ### F2 – `init --claude` in a subdirectory creates a second, empty log below an existing one
 
@@ -141,7 +141,7 @@ for the user:
 Test in a temporary directory with and without git. Spec: the `init --claude` section and
 decision 101.
 
-**Fix pass:**
+**Fix pass:** fixed, option (a), decided by the user. With no `TODO.yaml` (in any case) and no `.git` in the working directory, `init --claude` looks upwards with `findLogFile` from the parent; an offscope log found there is refused (exit 1, nothing written), naming it and plain `init` for a wanted nested log. Another tool's `TODO.yaml` above does not block. Tests with and without git, and a nested repository, in `test/integration/init.test.ts`. Spec: `init --claude` step 1, the exit-code table, decision 109.
 
 ### F3 – New files are not written atomically; a leftover rule file is accepted as the team's own
 
@@ -183,7 +183,7 @@ plan is not in the spec's decisions table.
 Plain `init` creates the log with the same function; that predates PF1 and is outside this review,
 but a shared fix covers it.
 
-**Fix pass:**
+**Fix pass:** fixed. 1 – new files of `init` and `init --claude` go through `createFile` (`src/io/files.ts`): a temporary file, hard-linked to the path (never overwrites) and removed; without hard links, an exclusive write in place that is removed when it fails (decision 111). 2 – something that is not a file at the rule file's path is a failure, exit 2. 3 – the user chose to fill an empty (white-space-only) rule file ("Filled …, which was empty"), decision 112. Tests: an empty rule file, a directory at its path, no temporary files left behind. A failing write itself was not simulated.
 
 ### F4 – An existing `TODO.yaml` that is not a usable log is wired and reported as a success
 
@@ -214,7 +214,7 @@ tool's file"; the marker alone does not ensure that.
   1, `next_id` or `todos` missing);
 - (c) leave it as decided.
 
-**Fix pass:**
+**Fix pass:** fixed, option (a), decided by the user. An existing offscope log is validated (no baseline); with errors, stderr gets `Note: TODO.yaml has N errors; run "offscope check".` and the setup goes on, exit 0. Test with `version: "3"`. Spec: `init --claude` step 1, decision 110.
 
 ### F5 – Two refusal messages of `init --claude` name the wrong cause
 
@@ -247,7 +247,7 @@ words `check` uses. 2 – in `makeParent`, name the directory that could not be 
 that was to go into it. On Linux the error codes differ (`EEXIST` for `.claude`, `ENOTDIR` for
 `.claude/rules`): test both paths.
 
-**Fix pass:**
+**Fix pass:** fixed. 1 – a `TODO.yaml` that is not UTF-8 is refused with the message and remedy of `check`'s `encoding-invalid`. 2 – `makeParent` names the directory, and the file in its way when there is one (`cannot create the directory .claude: .claude is a file; …`). Tests for UTF-16, a file `.claude` and a file `.claude/rules` (Windows; Linux runs the same test in CI).
 
 ### F6 – The guide and `guide --help` do not cover `npx --yes offscope`, which the rule file names
 
@@ -272,7 +272,7 @@ view's copy prompt and, through the guide, the generated `skills/log/SKILL.md` �
 reword the help text of `guide` so that the `CLAUDE.md` pointer is for agents other than Claude
 Code. Update the spec where it quotes either text.
 
-**Fix pass:**
+**Fix pass:** fixed. `RUN_OFFSCOPE` names the plugin's command first and `npx --yes offscope` otherwise (it reaches the guide, `skills/log/SKILL.md` – regenerated – and the HTML copy prompt); `guide --help` points Claude Code at `init --claude` and other agents at `offscope guide`. Tests in `test/unit/plugin.test.ts`, `test/unit/cli.test.ts`, `test/unit/view-logic.test.ts`. Spec: `guide`, the copy prompt.
 
 ### F7 – The spec's exit-code table says "Nothing is changed" for a refusal that leaves a new log
 
@@ -296,7 +296,7 @@ that reads exit 1 as "nothing changed" is wrong here.
 **Fix direction:** correct the row: with `init --claude`, files handled before the refusal stay,
 and the output lists them (point to the `init --claude` section). No code change.
 
-**Fix pass:**
+**Fix pass:** fixed. The exit-1 row now says that with `init --claude` the files handled before the refusal stay and are listed. No code change.
 
 ### F8 – An empty one-line `enabledPlugins` object is filled with separators the file does not use
 
@@ -321,7 +321,7 @@ file. With a member already in the object the separators are copied correctly.
 the rule of decision 102 when the parent has one member. One more case in
 `test/unit/settings.test.ts`. May be rejected as cosmetic.
 
-**Fix pass:**
+**Fix pass:** fixed. An empty one-line object takes the colon and the member gap of its parent (`oneLineSeparators`, with the one-member rule of decision 102). Test in `test/unit/settings.test.ts`. Spec: `init --claude` step 2.
 
 ### F9 – No install path is given for Claude Code older than 2.1.292
 
@@ -342,4 +342,4 @@ that a user on an older version is told the requirement and no alternative.
 commands above "In a team" in the README, so the sentence belongs in `docs/setup.md`, linked from
 the version remark – or the user rejects the finding: updating Claude Code is the other answer.
 
-**Fix pass:**
+**Fix pass:** fixed, decided by the user. `docs/setup.md` has "Claude Code before 2.1.292" with the two commands, linked from the README's version remark. Spec: plugin section, decision 114.

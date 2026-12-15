@@ -158,6 +158,7 @@ what it relies on once more.
 | PF0 | Experiment: what a collaborator gets from the project's settings | experiment | – | ☑ |
 | PF1 | `init --claude`, `/offscope:init`, `/offscope:view` | build | A1, PF0 | ☑ |
 | PF2 | README and docs: plugin first, team setup, 0.2.0 | build | PF1 | ☑ |
+| PF-fix | Fix pass for the [PF review](../reviews/2026-12-15-PF-review-plugin-first-onboarding.md) | fix | PF2 | ☑ |
 | PF-P | Publish 0.2.0 (user action) | release | PF2 | ☐ |
 | PF-A | First real use of the new onboarding in a further project | rollout | PF-P | ☐ |
 

@@ -28,3 +28,21 @@ describe('main: an internal error', () => {
     expect(ISSUES_URL).toBe(pkg.bugs.url);
   });
 });
+
+describe('guide --help', () => {
+  it('points Claude Code at init --claude and other agents at guide (review PF, F6)', async () => {
+    const out: string[] = [];
+    const ctx: CommandContext = {
+      cwd: process.cwd(),
+      now: new Date('2026-12-15T12:00:00Z'),
+      out: (text) => out.push(text),
+      err: () => undefined,
+      readStdin: () => Promise.resolve(null),
+    };
+    expect(await main(['guide', '--help'], ctx)).toBe(0);
+    const text = out.join('').replace(/\s+/g, ' ');
+    expect(text).toContain('"offscope init --claude" points every Claude Code session at it');
+    expect(text).toContain('For other coding agents');
+    expect(text).not.toContain('CLAUDE.md');
+  });
+});

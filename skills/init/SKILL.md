@@ -22,3 +22,9 @@ that, and it leaves the content of existing files as it is.
    not commit unless asked.
 4. Mention that CI can protect the log whoever edits it: the CI section of the setup guide,
    https://github.com/regoczy/offscope/blob/main/docs/setup.md#ci, shows the workflow step.
+5. When it ended with exit 0, the convention applies to this session too, from now on: this
+   session started before the repository had a log, so it got no message from offscope at session
+   start and did not load `.claude/rules/offscope.md`. Follow the offscope:log skill for the rest
+   of this session - log every bug or improvement outside the current task instead of fixing or
+   dropping it - and run offscope as `node "${CLAUDE_PLUGIN_ROOT}/dist/offscope.mjs" <command>`.
+   Sessions started from now on get both by themselves.

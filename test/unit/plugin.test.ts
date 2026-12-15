@@ -54,6 +54,11 @@ describe('the guide text', () => {
     }
   });
 
+  it('names the way the rule file runs offscope (review PF, F6)', () => {
+    expect(ruleFileText()).toContain('`npx --yes offscope <command>`');
+    expect(RUN_OFFSCOPE).toContain('`npx --yes offscope` otherwise');
+  });
+
   it('keeps lines within 100 columns', () => {
     const long = GUIDE_TEXT.split('\n').filter((l) => l.length > 100 && !l.includes(RUN_OFFSCOPE));
     expect(long).toEqual([]);
@@ -102,6 +107,13 @@ describe('skills/init/SKILL.md', () => {
     expect(skill).toContain(`${PLUGIN_CLI} init --claude`);
     expect(skill).toContain('https://github.com/regoczy/offscope/blob/main/docs/setup.md#ci');
     expect(skill).toMatch(/^[\x20-\x7e\n]*$/);
+  });
+
+  it('starts the convention in the session that ran it (review PF, F1)', () => {
+    const flat = skill.replace(/\s+/g, ' ');
+    expect(flat).toContain('the convention applies to this session too, from now on');
+    expect(flat).toContain('Follow the offscope:log skill for the rest of this session');
+    expect(flat).toContain(`run offscope as \`${PLUGIN_CLI} <command>\``);
   });
 });
 

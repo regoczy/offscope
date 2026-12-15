@@ -240,38 +240,54 @@ function addMember(text: string, path: string[], key: string, value: Json): stri
   const last = object.members.at(-1);
   if (last === undefined) {
     const spansLines = (o: ObjectNode) => text.slice(o.start, o.end).includes('\n');
-    const open = parent === null || spansLines(parent);
-    const replacement = open
-      ? (() => {
-          const indent = lineIndent(text, object.start);
-          const inner = indent + unit;
-          return `{${eol}${inner}${keyText}: ${block(value, unit, eol, inner)}${eol}${indent}}`;
-        })()
-      : `{${keyText}: ${inline(value, ': ', ', ')}}`;
+    const holder = parent?.members.find((m) => m.value === object);
+    let replacement: string;
+    if (parent === null || holder === undefined || spansLines(parent)) {
+      const indent = lineIndent(text, object.start);
+      const inner = indent + unit;
+      replacement = `{${eol}${inner}${keyText}: ${block(value, unit, eol, inner)}${eol}${indent}}`;
+    } else {
+      // An empty object has no separators of its own: those of its parent.
+      const { colon, comma } = oneLineSeparators(text, parent, holder);
+      replacement = `{${keyText}${colon}${inline(value, colon, comma)}}`;
+    }
     return text.slice(0, object.start) + replacement + text.slice(object.end);
   }
 
-  const between = text.slice(last.keyEnd, last.value.start);
-  const colon = between.includes('\n') ? ': ' : between;
   const tail = text.slice(last.value.end, object.end - 1);
   let insertion: string;
   if (tail.includes('\n')) {
+    const between = text.slice(last.keyEnd, last.value.start);
+    const colon = between.includes('\n') ? ': ' : between;
     const indent = lineIndent(text, last.keyStart);
     insertion = `,${eol}${indent}${keyText}${colon}${block(value, unit, eol, indent)}`;
   } else {
-    // With one member there is no separator to copy: spaced when the brace or the colon is.
-    const previous = object.members.at(-2);
-    const spaced = isSpace(text[object.start + 1]) || colon.endsWith(' ');
-    const gap =
-      previous === undefined
-        ? spaced
-          ? ', '
-          : ','
-        : text.slice(previous.value.end, last.keyStart);
-    const comma = gap.includes('\n') ? ', ' : gap;
+    const { colon, comma } = oneLineSeparators(text, object, last);
     insertion = `${comma}${keyText}${colon}${inline(value, colon, comma)}`;
   }
   return text.slice(0, last.value.end) + insertion + text.slice(last.value.end);
+}
+
+/**
+ * The separators an object on one line uses: the colon of `member` (one of its members) and the
+ * gap between two neighbouring members. With one member there is no gap to copy: spaced when the
+ * brace or the colon is (decision 102).
+ */
+function oneLineSeparators(
+  text: string,
+  object: ObjectNode,
+  member: Member,
+): { colon: string; comma: string } {
+  const between = text.slice(member.keyEnd, member.value.start);
+  const colon = between.includes('\n') ? ': ' : between;
+  const [previous, last] = [object.members.at(-2), object.members.at(-1)];
+  let gap: string;
+  if (previous !== undefined && last !== undefined) {
+    gap = text.slice(previous.value.end, last.keyStart);
+  } else {
+    gap = isSpace(text[object.start + 1]) || colon.endsWith(' ') ? ', ' : ',';
+  }
+  return { colon, comma: gap.includes('\n') ? ', ' : gap };
 }
 
 /** The file's indentation step: that of the root's first member, else two spaces. */

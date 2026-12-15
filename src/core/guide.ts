@@ -7,7 +7,7 @@
 
 /** How a session runs offscope, said once for every text that names a command. */
 export const RUN_OFFSCOPE =
-  '`npx offscope` when offscope is a dev dependency of the project, plain `offscope` when it is installed globally, or the command that the offscope plugin names at session start';
+  'the command that the offscope plugin names at session start, `npx offscope` when offscope is a dev dependency of the project, plain `offscope` when it is installed globally, or `npx --yes offscope` otherwise';
 
 export const GUIDE_TEXT = `# Out-of-scope findings: the offscope convention
 
