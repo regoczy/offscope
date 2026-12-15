@@ -20,5 +20,5 @@ that, and it leaves the content of existing files as it is.
    `.claude/settings.json` and `.claude/rules/offscope.md` together. When the user asks you to
    commit or to open the pull request, use the paragraph in the message or the description. Do
    not commit unless asked.
-4. Mention that CI can protect the log whoever edits it: the README's CI section,
-   https://github.com/regoczy/offscope#ci, shows the workflow step.
+4. Mention that CI can protect the log whoever edits it: the CI section of the setup guide,
+   https://github.com/regoczy/offscope/blob/main/docs/setup.md#ci, shows the workflow step.

@@ -1,6 +1,6 @@
 {
   "name": "offscope",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Out-of-scope findings log for AI coding sessions: one format, one CLI, one Claude Code plugin.",
   "keywords": [
     "todo",

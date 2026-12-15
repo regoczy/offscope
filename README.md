@@ -11,47 +11,86 @@ do with it, and they are either fixed on the spot, which bloats the change, or f
 gives them a home: a validated `TODO.yaml` at the repository root, a CLI that adds and resolves
 entries so ids and dates are never made up, and a Claude Code plugin that teaches every session the
 convention and checks the log after each edit. It works in any repository – Node, Java, Python or
-no build at all – as long as Node 22 or later is on the machine.
+no build at all.
 
-## Quick start
+![The HTML view of the log: open work with filters, one entry expanded](https://raw.githubusercontent.com/regoczy/offscope/main/docs/images/view.png)
+
+## Get started with Claude Code
+
+You need Node 22 or later on the `PATH`. Install the plugin from a shell (Claude Code 2.1.292 or
+later):
 
 ```sh
-npm install --save-dev offscope
-npx offscope init                     # creates TODO.yaml
-
-npx offscope add <<'EOF'              # one finding, as YAML on stdin; prints its id
-title: Export button stays enabled while an export is running
-type: bug
-severity: medium
-area: web
-files: [src/app/export/export-button.component.ts]
-finding: A second click starts a parallel export; the later one overwrites the download.
-trigger: The next change to the export flow, or the first user report.
-EOF
-
-npx offscope list                     # the open work
-npx offscope view                     # the HTML page in your browser (--no-open: only its path)
-npx offscope resolve TODO-1           # in the change that fixes it: the entry is deleted
+claude plugin install offscope --marketplace regoczy/offscope
 ```
 
-Windows PowerShell has no `<<'EOF'` here-document: write the entry to a file and pass that instead
-(this also keeps non-ASCII text intact, which Windows PowerShell 5.1 pipes replace):
+The plugin is then available in the terminal and in the VS Code extension. The extension has no
+`/plugin` command, so install from a shell there; in the terminal,
+`/plugin install offscope --marketplace regoczy/offscope` in a session does the same.
 
-```powershell
-npx offscope add --from entry.yaml    # entry.yaml holds the same YAML as above
+Then start a Claude Code session at the top of the repository and type:
+
+```text
+/offscope:init
 ```
 
-`add` warns (`path-missing`) while a listed file does not exist – in a fresh project, the example
-path does not. There is no "done" status: resolving an entry deletes it, and git history is the
-record (`offscope history` reads it back once the log's changes are committed). Then [install the plugin](#claude-code-plugin), so that
-sessions follow the convention by themselves.
+(or ask it to "set up offscope here"). It creates `TODO.yaml`, enables the plugin in
+`.claude/settings.json` and adds the convention as `.claude/rules/offscope.md`; existing files keep
+their content. It ends with a paragraph for the commit that adds them. That is the whole setup.
+
+## What happens then
+
+Sessions follow the convention by themselves. When Claude notices something outside its task, it
+logs it instead of fixing it on the spot or forgetting it, and tells you:
+
+```text
+> Rename getUser to loadUser in the auth module.
+
+  Renamed it in src/auth/user.ts and its four callers; the tests pass.
+
+  Logged TODO-3: "Session refresh races with logout" - a refresh that finishes after logout
+  stores the old token again (src/auth/session.ts). It is outside this task, so I left it.
+```
+
+- **`/offscope:view`** opens the log in your browser as the page above: one self-contained file –
+  no server, no network request – with search, filters, the decisions not to fix something, and
+  the entries resolved in git history. To see what is open, you can also just ask.
+- **`/offscope:fix TODO-3`** fixes one entry: Claude checks that the finding still holds, plans,
+  implements and verifies the fix, and deletes the entry in the same change. There is no "done"
+  status – git history is the record.
+- The plugin checks `TODO.yaml` after every edit and names the open entries of a file when Claude
+  touches it ([what that looks like](https://github.com/regoczy/offscope#what-it-looks-like)).
+
+## Updating
+
+A new version does not arrive by itself (Claude Code auto-updates only official marketplaces):
+`claude plugin update offscope@offscope` – the plugin `offscope` from the marketplace `offscope` –
+then start a new session.
+
+## In a team
+
+Commit the three files `/offscope:init` created, with the paragraph it printed as the commit
+message or the pull request description. Then:
+
+- **Nothing has to be installed by the others** besides Node 22 or later. Their Claude Code
+  sessions load `.claude/rules/offscope.md` like `CLAUDE.md` and run the CLI with
+  `npx --yes offscope`. Add the
+  [CI check](https://github.com/regoczy/offscope/blob/main/docs/setup.md#ci) so that the log stays
+  valid whoever edits it.
+- **The plugin is optional for them,** one command: `claude plugin install offscope@offscope` (the
+  marketplace is declared in `.claude/settings.json`, so it need not be added first). Claude Code
+  does not prompt them: after a pull it adds the marketplace by itself, but installs nothing and
+  says nothing. The pull request and the rule file mention the plugin.
+- **Declining the plugin** – for someone who has it installed, which turns it on in every
+  repository of theirs: set `"offscope@offscope"` to `false` under `enabledPlugins` in
+  `.claude/settings.local.json`. Do not uninstall it at project scope: that edits the committed
+  `.claude/settings.json` for everyone.
+
+Claude Code reads the project's settings and rule files only in a folder the developer has trusted,
+and only in the directory a session starts in. The team behaviour was tried on Windows with Claude
+Code 2.1.347.
 
 ## What it looks like
-
-`offscope view` writes one self-contained page – no server, no network request – with search,
-filters, the decisions not to fix something, and the entries resolved in git history:
-
-![The HTML view: open work with filters, one entry expanded](https://raw.githubusercontent.com/regoczy/offscope/main/docs/images/view.png)
 
 With the plugin enabled, Claude gets feedback without being asked. At session start:
 
@@ -59,7 +98,7 @@ With the plugin enabled, Claude gets feedback without being asked. At session st
 This repository logs out-of-scope findings with offscope. TODO.yaml: 4 open (1 blocked), 1 wontfix.
 A bug or improvement outside your current task is not fixed on the spot and not dropped: log it with "offscope add" and tell the user. Fixing an entry means "offscope resolve <id>" in the same change.
 The full convention: the offscope:log skill, or "offscope guide".
-Run offscope as: node '/home/you/.claude/plugins/cache/offscope/offscope/0.1.1/dist/offscope.mjs' <command>
+Run offscope as: node '/home/you/.claude/plugins/cache/offscope/offscope/0.2.0/dist/offscope.mjs' <command>
 ```
 
 After editing a file that an open entry names:
@@ -78,161 +117,20 @@ TODO.yaml:27: error TODO-2: status is "done", but there is no such status - a fi
 TODO.yaml has 1 error after this edit. Fix it now; "offscope check" lists it again. Entries are added with "offscope add" and deleted with "offscope resolve", not by hand.
 ```
 
-## Install and wire it up
+## Other setups
 
-offscope is one file with no runtime dependencies. Pick the wiring that matches the project; in
-every case, `offscope check` is what keeps the log valid.
+offscope is also an npm package – one file, no runtime dependencies – and the plugin is not
+required. [docs/setup.md](https://github.com/regoczy/offscope/blob/main/docs/setup.md) covers:
 
-### An npm project
-
-Install it and create the log as in the [quick start](#quick-start) (skip `init` if the log
-exists), then add a script to `package.json`:
-
-```sh
-npm pkg set scripts.todo:check="offscope check"
-npm run todo:check                    # TODO.yaml: ok - 0 open, 0 wontfix.
-```
-
-Run it wherever the project runs its other checks, and in CI (below).
-
-### An Nx monorepo
-
-Install it at the workspace root as above, and make the check a cached target of the root
-`package.json`, with the log as its input (the `nx` property makes the root a project):
-
-```json
-{
-  "scripts": {
-    "todo-check": "offscope check"
-  },
-  "nx": {
-    "targets": {
-      "todo-check": {
-        "cache": true,
-        "inputs": ["{workspaceRoot}/TODO.yaml"]
-      }
-    }
-  }
-}
-```
-
-`nx run-many -t todo-check` (or `nx affected -t todo-check`) then replays the cached result while `TODO.yaml`
-is unchanged. Two of its checks look further than the log – whether the listed paths still exist,
-and the comparison with the committed version – so keep an uncached `offscope check --base …` in
-CI.
-
-### lint-staged
-
-`offscope check` takes no file arguments, so give lint-staged a function, which runs the command
-without appending the staged file names. The `.mjs` extension makes the file an ES module in any
-project:
-
-```js
-// lint-staged.config.mjs
-export default {
-  'TODO.yaml': () => 'offscope check',
-};
-```
-
-### A project without Node tooling
-
-Only Node 22 or later is needed on the machine; nothing is added to the project. Run a pinned
-version with `npx`, or install it once globally:
-
-```sh
-npx --yes offscope@0.1.1 check
-npm install --global offscope        # then: offscope check
-```
-
-As a git pre-commit hook (`.git/hooks/pre-commit`, executable):
-
-```sh
-#!/bin/sh
-git diff --cached --quiet -- TODO.yaml || npx --yes offscope@0.1.1 check
-```
-
-### CI
-
-In CI, compare the log with the branch it will be merged into, so that a pull request cannot reuse
-an id or lower `next_id`. That needs the full history (`fetch-depth: 0`). A GitHub Actions
-workflow (`.github/workflows/todo.yml`; replace `main` if the default branch has another name):
-
-```yaml
-name: TODO.yaml
-on:
-  push:
-    branches: [main]
-  pull_request:
-jobs:
-  check:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-      - run: npx --yes offscope@0.1.1 check --base origin/${{ github.base_ref || 'main' }}
-```
-
-In an npm project, install the dependencies first (`- run: npm ci`) and run the installed version:
-`npx offscope check --base …`. A `--base` ref that does not resolve (a branch that was not fetched)
-fails the check with exit code 2 instead of skipping it. While the log is not yet tracked by git –
-the pull request that adds it – there is nothing to compare, and the comparison is skipped
-(`check --json` says why).
-
-### Editor support
-
-`offscope init` writes a modeline as the first line of the log, so editors with the YAML language
-server (VS Code's YAML extension, among others) validate and complete the file against the
-[JSON Schema](https://raw.githubusercontent.com/regoczy/offscope/main/schema/offscope.v1.schema.json):
-
-```yaml
-# yaml-language-server: $schema=https://raw.githubusercontent.com/regoczy/offscope/main/schema/offscope.v1.schema.json
-```
-
-The schema covers the structure; `offscope check` remains the authority on every rule.
-
-## Claude Code plugin
-
-The npm package is also a Claude Code plugin. It brings:
-
-- **the convention as a skill** – `/offscope:log`, which Claude loads when it notices something
-  outside its task: when to log, what qualifies, how to fill each field, how to wrap up;
-- **`/offscope:fix <id>`** – fix one entry: check that the finding still holds, plan, implement,
-  verify, and resolve it in the same change;
-- **hooks** – the session-start lines and the feedback shown [above](#what-it-looks-like). They
-  stay silent in repositories without an offscope log.
-
-Install it from the marketplace in this repository:
-
-```text
-/plugin marketplace add regoczy/offscope
-/plugin install offscope@offscope
-```
-
-Or in one step (Claude Code 2.1.275 or later): `/plugin install offscope --marketplace regoczy/offscope`.
-From a shell: `claude plugin marketplace add regoczy/offscope`, then
-`claude plugin install offscope@offscope` (add `--scope project` to record it in the project's
-`.claude/settings.json` for everyone working on it).
-
-The plugin runs the CLI of its own package and needs `node` (22 or later) on the `PATH`; the
-project itself needs no offscope dependency.
-
-An installed plugin does not follow new releases by itself: Claude Code auto-updates only official
-marketplaces unless you turn auto-update on for this one (`/plugin`, Marketplaces tab). Update it
-with `claude plugin update offscope@offscope` (or Update now on the Installed tab of `/plugin`);
-the new version loads after `/reload-plugins` or at the next start. When the project also depends
-on offscope and the two versions differ, the session-start lines say so, since the project's
-scripts and CI may then judge the log differently from the session.
-
-Without the plugin – or for other coding agents – put a pointer into the agent instructions
-(`CLAUDE.md`, `AGENTS.md`):
-
-```markdown
-Out-of-scope findings go into TODO.yaml with offscope; `npx offscope guide` prints the rules.
-```
+- [An npm project](https://github.com/regoczy/offscope/blob/main/docs/setup.md#an-npm-project) – a
+  dev dependency, a `todo:check` script, and the CLI by hand
+- [An Nx monorepo](https://github.com/regoczy/offscope/blob/main/docs/setup.md#an-nx-monorepo)
+- [lint-staged](https://github.com/regoczy/offscope/blob/main/docs/setup.md#lint-staged)
+- [A project without Node tooling](https://github.com/regoczy/offscope/blob/main/docs/setup.md#a-project-without-node-tooling),
+  and a git pre-commit hook
+- [CI](https://github.com/regoczy/offscope/blob/main/docs/setup.md#ci)
+- [Editor support](https://github.com/regoczy/offscope/blob/main/docs/setup.md#editor-support)
+- [Other coding agents](https://github.com/regoczy/offscope/blob/main/docs/setup.md#other-coding-agents)
 
 ## Commands
 

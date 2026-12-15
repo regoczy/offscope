@@ -30,57 +30,6 @@ todos:
       Reachable only through the CLI, with an absolute argument or --file
       spelled differently above the root than the working directory.
     logged: 2026-12-14
-  - id: TODO-13
-    title: README presents /plugin as the install path without saying the VS Code extension lacks it
-    type: improvement
-    status: open
-    severity: low
-    area: docs
-    files:
-      - README.md
-    finding: >-
-      The "Claude Code plugin" section of README.md leads with the /plugin slash
-      commands and gives the `claude plugin` shell commands only as an
-      alternative. In the Claude Code VS Code extension, /plugin answers "isn't
-      available in this environment", so a reader there tries the first
-      instruction, fails, and has to notice the shell variant further down.
-    trigger: >-
-      The next change to the README's plugin section.
-    notes: >-
-      Say that /plugin works in the terminal CLI only and that the VS Code
-      extension (and other IDE integrations) install through the `claude plugin`
-      shell commands; possibly lead with the shell commands, which work
-      everywhere.
-    logged: 2026-12-14
-  - id: TODO-14
-    title: A Claude Code user cannot start using offscope with the plugin alone
-    type: improvement
-    status: open
-    severity: medium
-    area: plugin
-    files:
-      - README.md
-      - skills/log/SKILL.md
-    finding: >-
-      The plugin ships the bundled CLI and its hooks tell the session how to run
-      it, but only once a TODO.yaml exists: in a repository without a log the
-      hooks stay silent, so creating the first log needs "npx offscope init".
-      The README's quick start also leads with "npm install --save-dev offscope"
-      and points to the plugin only afterwards, which suggests both are needed.
-      Users' own commands (view, list) are only reachable through the long
-      plugin cache path without npm.
-    trigger: >-
-      The next step that touches the plugin's skills or the README's install
-      sections.
-    notes: >-
-      Possible shape: an /offscope:init skill or command that runs init with the
-      plugin's own CLI (optionally /offscope:view and /offscope:list), and a
-      README that offers two paths: Claude Code = install the plugin +
-      /offscope:init; npm only for CI, pre-commit hooks and other agents. Verify
-      in the Claude Code plugin docs whether ${CLAUDE_PLUGIN_ROOT} is
-      substituted in skill and command text, not only in hooks. Related to
-      TODO-13 (same README section).
-    logged: 2026-12-14
   - id: TODO-16
     title: add folds text at 80 columns whatever width the log's existing entries use
     type: improvement

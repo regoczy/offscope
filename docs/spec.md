@@ -1088,7 +1088,8 @@ The package root is the plugin root:
   [init --claude](#init---claude) with the plugin's CLI in the directory where sessions start,
   reports each file and note, stops on a refusal, hands the user the paragraph for the commit or
   pull request (and uses it when asked to commit or open one; it does not commit by itself),
-  suggests committing the three files together, and points to the README's CI section. The rules
+  suggests committing the three files together, and points to the CI section of `docs/setup.md`
+  (`https://github.com/regoczy/offscope/blob/main/docs/setup.md#ci`). The rules
   live in the CLI; the skill only runs it.
 - `skills/view/SKILL.md` - `/offscope:view`, invoked by the user only
   (`disable-model-invocation: true`): runs `view` and gives the page's path, so a user reads the
@@ -1101,9 +1102,22 @@ development: `npm run build`, then `claude --plugin-dir <this repository>`.
 The repository is also a plugin marketplace: `.claude-plugin/marketplace.json` (marketplace name
 `offscope`) lists the one plugin with the npm package as its source
 (`{"source": "npm", "package": "offscope"}`, no version: the latest release). Claude Code fetches the
-package with npm, without install scripts; it has no dependencies to install. Install:
-`/plugin marketplace add regoczy/offscope`, then `/plugin install offscope@offscope`. The
-marketplace file itself is not part of the npm package.
+package with npm, without install scripts; it has no dependencies to install. The marketplace file
+itself is not part of the npm package.
+
+Install, as the README gives it: `claude plugin install offscope --marketplace regoczy/offscope`
+from a shell (Claude Code 2.1.292 or later; tried in PF2: it adds the marketplace to the user's
+settings and installs the plugin at user scope, so it serves every repository of the user), or
+`/plugin install offscope --marketplace regoczy/offscope` in a terminal session (2.1.275 or later;
+`/plugin` is not available in the VS Code extension). In a repository that `init --claude` set up,
+the marketplace is declared, and `claude plugin install offscope@offscope` is enough. Update:
+`claude plugin update offscope@offscope` – Claude Code auto-updates only official marketplaces.
+Then `/offscope:init` in a session sets the repository up ([init --claude](#init---claude)).
+
+The README covers the Claude Code path, teams, what the plugin shows, the commands and the format.
+Every other setup – the npm package as a dev dependency, Nx, lint-staged, a project without Node
+tooling, a git pre-commit hook, CI, editor support, other coding agents – is in `docs/setup.md`,
+which is not part of the npm package; the README links it with absolute URLs.
 
 ## Package and release
 
@@ -1339,3 +1353,5 @@ the reason.
 | 104 | PF1 | Wiring files that git ignores are written and named in a note; a tracked file is never reported. Decided by the user (PD12). | A developer may want them local; the note keeps it from being a surprise. Without git there is nothing to ask. |
 | 105 | PF1 | The rule file writes one sentence per line, and the rule with code spans instead of the double quotes of the session-start text; both come from one constant (`RULE_SENTENCES`). | One source for the rule (plan step 2); a sentence wrapped at a column could not be compared with the hook's. |
 | 106 | PF1 | `/offscope:init` is model-invoked with its condition first in its description; `/offscope:view` is invoked by the user only; there is no `/offscope:list`. Decided by the user (PD5, PD6). | "Set up offscope here" in plain words should work; reading the log is a user's action, and "what is open?" is answered by asking a session. |
+| 107 | PF2 | The README leads with the Claude Code path (the shell install line and `/offscope:init`); every other setup moves to `docs/setup.md`, outside the package, linked with absolute URLs. Decided by the user (plugin-first plan, decision 1). | A visitor saw five commands and a PowerShell variant before the plugin; most of them are run by a session, not by the user. |
+| 108 | PF2 | The README's install line is the one-step shell form `claude plugin install offscope --marketplace regoczy/offscope`, with the `/plugin` form as the terminal's alternative; the two-command fallback of the plan is not needed. | Tried in PF2 with a fresh configuration (Claude Code 2.1.347): it added the marketplace and installed the plugin, exit 0. The shell form works where `/plugin` does not (VS Code extension, TODO-13). |

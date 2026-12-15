@@ -100,7 +100,7 @@ describe('skills/init/SKILL.md', () => {
     );
     expect(skill).not.toContain('disable-model-invocation');
     expect(skill).toContain(`${PLUGIN_CLI} init --claude`);
-    expect(skill).toContain('https://github.com/regoczy/offscope#ci');
+    expect(skill).toContain('https://github.com/regoczy/offscope/blob/main/docs/setup.md#ci');
     expect(skill).toMatch(/^[\x20-\x7e\n]*$/);
   });
 });

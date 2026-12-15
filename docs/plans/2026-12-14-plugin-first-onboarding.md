@@ -1,7 +1,7 @@
 # Plugin-first onboarding: plan
 
 - **Date:** 2026-12-14
-- **Status:** In progress (PF0 and PF1 done) – see the [progress table](#progress-table).
+- **Status:** In progress (PF0, PF1 and PF2 done) – see the [progress table](#progress-table).
 - **Resolves:** TODO-13, TODO-14.
 - **Order:** after A1 (done-day pilot) and before A2 (app-skeleton) of the
   [master plan](2026-12-13-OFFSCOPE_MASTER_PLAN.md). A1 shows the tool in real use first; A2 is the
@@ -157,7 +157,7 @@ what it relies on once more.
 |---|---|---|---|---|
 | PF0 | Experiment: what a collaborator gets from the project's settings | experiment | – | ☑ |
 | PF1 | `init --claude`, `/offscope:init`, `/offscope:view` | build | A1, PF0 | ☑ |
-| PF2 | README and docs: plugin first, team setup, 0.2.0 | build | PF1 | ☐ |
+| PF2 | README and docs: plugin first, team setup, 0.2.0 | build | PF1 | ☑ |
 | PF-P | Publish 0.2.0 (user action) | release | PF2 | ☐ |
 | PF-A | First real use of the new onboarding in a further project | rollout | PF-P | ☐ |
 
@@ -343,6 +343,27 @@ the core, the git question, the command, the skills, the tests, the spec.
 5. Spec (plugin install text), handoff note, tick, commit `docs: PF2 plugin-first README`.
 
 **Not yet:** publishing (PF-P).
+
+#### Implementation notes (2026-12-15)
+
+Order: the install line tried, `docs/setup.md`, the README, versions and CHANGELOG, the spec, the
+reading.
+
+- **Install line, tried** with a fresh `CLAUDE_CONFIG_DIR` (Claude Code 2.1.347, Windows):
+  `claude plugin install offscope --marketplace regoczy/offscope` cloned the marketplace, declared
+  it in the user's settings and installed the published 0.1.1 at user scope, exit 0;
+  `claude plugin update offscope@offscope` answered "already at the latest version". No fallback
+  needed (spec decision 108). The documentation (`discover-plugins`, read 2026-12-15) gives 2.1.292
+  for the shell form and 2.1.275 for the `/plugin` form; the README had 2.1.275 for the latter.
+- **`docs/setup.md`** holds the old README sections unchanged except: the quick start's commands
+  became "An npm project" and "Using the CLI by hand"; `init --claude` is named for an npm project
+  with Claude Code; the version-mismatch sentence of the plugin section moved to the npm project;
+  the pointer for other agents no longer covers Claude Code without the plugin (the rule file does).
+- The `/offscope:init` skill's CI link and its test now point to `docs/setup.md#ci`.
+- CHANGELOG: `0.2.0 – unreleased` – the release sets the date (`prepublishOnly` refuses it until
+  then). `package-lock.json` follows `package.json` (`npm version --no-git-tag-version`).
+- A1 left no open finding about installation (TODO-16 is about `add`).
+- The reading (step 4) was done by hand and by a fresh agent given only the two pages.
 
 ### PF-P – Publish 0.2.0
 
