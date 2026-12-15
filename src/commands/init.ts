@@ -229,7 +229,9 @@ function ruleFileState(path: string): 'missing' | 'empty' | 'file' | 'other' {
     stats = statSync(path);
   } catch (error) {
     // A dangling link is "missing" here; creating the file then fails with "it already exists".
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 'missing';
+    // A parent that is a file is "missing" too (ENOTDIR on Linux, ENOENT on Windows); creating
+    // its directory then names it.
+    if (isMissing(error)) return 'missing';
     throw new FileError(`cannot read ${RULE_FILE}: ${describeFsError(error)}`);
   }
   if (!stats.isFile()) return 'other';
@@ -292,8 +294,17 @@ function readOptional(path: string): ReturnType<typeof decodeUtf8> | null {
   try {
     bytes = readFileSync(path);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    if (isMissing(error)) return null;
     throw new FileError(`cannot read ${CLAUDE_SETTINGS_FILE}: ${describeFsError(error)}`);
   }
   return decodeUtf8(bytes);
+}
+
+/**
+ * Whether a file system error means that nothing is at the path: ENOENT, or ENOTDIR when a parent
+ * is a file (Linux reports that case as ENOTDIR, Windows as ENOENT).
+ */
+function isMissing(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException).code;
+  return code === 'ENOENT' || code === 'ENOTDIR';
 }
