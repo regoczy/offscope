@@ -8,12 +8,13 @@ import { checkLog } from '../core/check';
 import { latestDate } from '../core/dates';
 import { DEFAULT_ID_PREFIX } from '../core/model';
 import type { LogFile } from '../core/model';
+import { errorCount } from '../core/text';
 import { exactCaseExists } from '../io/discover';
 import { RefusedError } from '../io/errors';
 import { readLogFile } from '../io/files';
 import { buildViewModel } from '../render/model';
 import type { ViewModel } from '../render/model';
-import { formatDiagnostic, plural } from './check';
+import { formatDiagnostic } from './check';
 import type { CommandContext } from './context';
 import { displayPath, locateLogFile } from './paths';
 
@@ -42,8 +43,9 @@ export function loadLog(ctx: CommandContext, fileOption: string | undefined): Lo
     for (const d of result.diagnostics) {
       if (d.severity === 'error') ctx.err(formatDiagnostic(shown, d));
     }
+    const { errors: count, them } = errorCount(result.errors);
     throw new RefusedError(
-      `${shown} has ${plural(result.errors, 'error')}; fix them first ("offscope check" lists them).`,
+      `${shown} has ${count}; fix ${them} first ("offscope check" lists ${them}).`,
     );
   }
 

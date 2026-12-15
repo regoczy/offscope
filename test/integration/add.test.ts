@@ -169,7 +169,7 @@ describe('offscope add', () => {
       [
         `TODO.yaml:${LOG_HEADER.length + 2}: error: "next_id" is 0; expected a whole number of at least 1. [next-id-invalid]`,
         '  Set it to one more than the highest id ever issued in this log (check git history: ids are never reused).',
-        'offscope: TODO.yaml has 1 error; fix them first ("offscope check" lists them). Nothing was added.',
+        'offscope: TODO.yaml has 1 error; fix it first ("offscope check" lists it). Nothing was added.',
         '',
       ].join('\n'),
     );

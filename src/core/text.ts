@@ -32,3 +32,11 @@ function editDistance(a: string, b: string): number {
   }
   return previous[b.length] ?? 3;
 }
+
+/**
+ * The words for a number of errors in a message: `1 error` with `it`, `3 errors` with `them`.
+ * One helper, so that every "has N errors; fix them" message agrees in number (TODO-15).
+ */
+export function errorCount(n: number): { errors: string; them: 'it' | 'them' } {
+  return n === 1 ? { errors: '1 error', them: 'it' } : { errors: `${n} errors`, them: 'them' };
+}

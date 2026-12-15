@@ -75,7 +75,7 @@ After a hand edit that breaks the log (shown to Claude as a blocking error):
 ```text
 TODO.yaml:27: error TODO-2: status is "done", but there is no such status - a fixed entry is deleted, not marked. [entry-invalid-field]
   Run "offscope resolve TODO-2" in the change that fixes it (git history is the record).
-TODO.yaml has 1 error after this edit. Fix them now; "offscope check" lists them again. Entries are added with "offscope add" and deleted with "offscope resolve", not by hand.
+TODO.yaml has 1 error after this edit. Fix it now; "offscope check" lists it again. Entries are added with "offscope add" and deleted with "offscope resolve", not by hand.
 ```
 
 ## Install and wire it up
@@ -218,8 +218,17 @@ From a shell: `claude plugin marketplace add regoczy/offscope`, then
 `.claude/settings.json` for everyone working on it).
 
 The plugin runs the CLI of its own package and needs `node` (22 or later) on the `PATH`; the
-project itself needs no offscope dependency. Without the plugin – or for other coding agents – put
-a pointer into the agent instructions (`CLAUDE.md`, `AGENTS.md`):
+project itself needs no offscope dependency.
+
+An installed plugin does not follow new releases by itself: Claude Code auto-updates only official
+marketplaces unless you turn auto-update on for this one (`/plugin`, Marketplaces tab). Update it
+with `claude plugin update offscope@offscope` (or Update now on the Installed tab of `/plugin`);
+the new version loads after `/reload-plugins` or at the next start. When the project also depends
+on offscope and the two versions differ, the session-start lines say so, since the project's
+scripts and CI may then judge the log differently from the session.
+
+Without the plugin – or for other coding agents – put a pointer into the agent instructions
+(`CLAUDE.md`, `AGENTS.md`):
 
 ```markdown
 Out-of-scope findings go into TODO.yaml with offscope; `npx offscope guide` prints the rules.

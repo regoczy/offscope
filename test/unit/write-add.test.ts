@@ -333,3 +333,9 @@ describe('addEntry', () => {
     expect(result.text).toMatch(/ {4}logged: 2026-12-13\n {4}priority: high\n$/);
   });
 });
+
+describe('emptyLog', () => {
+  it('is ASCII only, so that a new log survives any console encoding (TODO-17)', () => {
+    expect(emptyLog()).toMatch(/^[\x20-\x7e\n]*$/);
+  });
+});

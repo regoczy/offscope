@@ -3,6 +3,7 @@
  * texts the hook gives back. The command in src/commands/hook.ts does the I/O.
  */
 import { show } from './diagnostics';
+import { errorCount } from './text';
 
 /** The editing tools whose `PostToolUse` the plugin hooks (hooks/hooks.json uses the same list). */
 export const EDIT_TOOLS = ['Edit', 'Write', 'NotebookEdit'] as const;
@@ -84,20 +85,45 @@ export interface SessionStartFacts {
   errors: number;
   /** "4 open (1 blocked), 2 wontfix", or null when the counts are unknown. */
   counts: string | null;
+  /** The version of the CLI that runs the hook (the plugin's). */
+  version: string;
+  /** The project's own offscope package, or null when there is none (or it has no version). */
+  dependency: { path: string; version: string } | null;
 }
 
-/** The SessionStart context: at most four lines. */
+/**
+ * The version of an installed offscope package, from the text of its `package.json`; null when
+ * the text has none. The value reaches a session's context, so only a plain version is accepted.
+ */
+export function packageVersion(text: string): string | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!isObject(value) || typeof value.version !== 'string') return null;
+  return /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]{1,40})?$/.test(value.version) ? value.version : null;
+}
+
+/** The SessionStart context: four lines, and a fifth when the two CLI versions differ. */
 export function sessionStartText(facts: SessionStartFacts): string {
-  const { file, command, errors, counts } = facts;
+  const { file, command, errors, counts, version, dependency } = facts;
+  const { errors: count, them } = errorCount(errors);
   const state =
     errors > 0
-      ? `${file} has ${errors === 1 ? '1 error' : `${errors} errors`} now; run "offscope check" and fix them before adding entries.`
+      ? `${file} has ${count} now; run "offscope check" and fix ${them} before adding entries.`
       : `${file}: ${counts ?? 'no entries'}.`;
   return [
     `This repository logs out-of-scope findings with offscope. ${state}`,
     'A bug or improvement outside your current task is not fixed on the spot and not dropped: log it with "offscope add" and tell the user. Fixing an entry means "offscope resolve <id>" in the same change.',
     'The full convention: the offscope:log skill, or "offscope guide".',
     `Run offscope as: ${command} <command>`,
+    ...(dependency !== null && dependency.version !== version
+      ? [
+          `This command runs offscope ${version}, but the project depends on offscope ${dependency.version} (${show(dependency.path, 200)}), which its scripts and CI run, so results can differ; tell the user. "claude plugin update offscope@offscope" updates the plugin; the project's package manager updates the dependency.`,
+        ]
+      : []),
   ].join('\n');
 }
 

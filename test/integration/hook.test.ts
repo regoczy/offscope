@@ -1,5 +1,5 @@
 // `offscope hook`, driven like Claude Code drives it: the documented hook input as JSON on stdin.
-import { existsSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CLI, runCli } from '../helpers/cli';
@@ -131,6 +131,19 @@ describe('offscope hook: SessionStart', () => {
     expect(lines.at(-1)).toBe(`Run offscope as: node '${CLI.replace(/\\/g, '/')}' <command>`);
   });
 
+  it("adds a line when the project's offscope dependency has another version", async () => {
+    const own = (JSON.parse(readFileSync('package.json', 'utf8')) as { version: string }).version;
+    const pkg = (version: string) => JSON.stringify({ name: 'offscope', version });
+    const other = setup({ 'TODO.yaml': LOG, 'node_modules/offscope/package.json': pkg('0.0.1') });
+    const lines = (await hook(other, sessionStart(other.dir))).stdout.trimEnd().split('\n');
+    expect(lines).toHaveLength(5);
+    expect(lines[4]).toContain(
+      `This command runs offscope ${own}, but the project depends on offscope 0.0.1 ("node_modules/offscope")`,
+    );
+    const same = setup({ 'TODO.yaml': LOG, 'node_modules/offscope/package.json': pkg(own) });
+    expect((await hook(same, sessionStart(same.dir))).stdout.trimEnd().split('\n')).toHaveLength(4);
+  });
+
   it('finds the log from a subdirectory and names it relative to the session', async () => {
     const s = setup();
     const result = await hook(s, sessionStart(join(s.dir, 'src', 'export')));
@@ -169,7 +182,7 @@ describe('offscope hook: PostToolUse on the log file', () => {
     expect(result.stdout).toBe('');
     expect(result.stderr).toContain('TODO.yaml:8: error TODO-1: status is "done"');
     expect(result.stderr).toContain('[entry-invalid-field]');
-    expect(result.stderr).toContain('TODO.yaml has 1 error after this edit. Fix them now;');
+    expect(result.stderr).toContain('TODO.yaml has 1 error after this edit. Fix it now;');
   });
 
   it('reports a log in a subdirectory relative to the session', async () => {

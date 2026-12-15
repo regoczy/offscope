@@ -25,7 +25,7 @@ the behaviour it adds or changes.
 ```yaml
 # yaml-language-server: $schema=https://raw.githubusercontent.com/regoczy/offscope/main/schema/offscope.v1.schema.json
 # Out-of-scope findings log, managed by offscope.
-# Add: `offscope add` · Fixed: `offscope resolve <id>` · After hand edits: `offscope check`
+# Add: `offscope add` | Fixed: `offscope resolve <id>` | After hand edits: `offscope check`
 # There is no "done" status: resolving an entry deletes it (git history is the record).
 version: 1
 next_id: 4
@@ -421,7 +421,7 @@ TODO-4 no longer waits for TODO-1; still blocked by TODO-2.
 
 `list`, `related`, `render` and `view` read the log as `check` does, without the git baseline (it says
 nothing about the content). A log with errors is refused (exit 1): the errors are printed as `check`
-prints them, then `offscope: TODO.yaml has 1 error; fix them first ("offscope check" lists them).`
+prints them, then `offscope: TODO.yaml has 1 error; fix it first ("offscope check" lists it).`
 Nothing goes to stdout then, also with `--json`. Warnings (a missing path) do not refuse and are
 not printed; the view model carries them as `missing_files`. `history` is the exception: it reads
 the log leniently (see [history](#history)).
@@ -927,7 +927,12 @@ log or removed both lines is reported. The log is found as the CLI finds it
   where the full convention is (the `offscope:log` skill, `offscope guide`); and the command that
   runs the CLI: `Run offscope as: node '<path>/dist/offscope.mjs' <command>` - the hook's own
   script, with forward slashes, single-quoted (double-quoted if the path contains a single quote),
-  which Bash and PowerShell both accept.
+  which Bash and PowerShell both accept. A fifth line follows when the project installs offscope
+  itself - the nearest `node_modules/offscope/package.json` from the log's directory upwards, a
+  file read - and its `version` differs from the hook's own: both versions, the package's path,
+  that the project's scripts and CI run the dependency so results can differ, and how each side
+  is updated (`claude plugin update offscope@offscope`, the project's package manager). A
+  `version` that is not a plain `x.y.z[-pre]` is ignored.
 - **`PostToolUse`** of `Edit`, `Write` and `NotebookEdit` (`tool_input.file_path`, or
   `notebook_path`; a relative path is taken against `cwd`):
   - The edited file is named `TODO.yaml` (or, on a case-insensitive file system, another
@@ -936,7 +941,7 @@ log or removed both lines is reported. The log is found as the CLI finds it
     checks it, with the git baseline at `HEAD`. Errors: the first 20 error diagnostics (as
     `check` prints them, the file named relative to `cwd`), then
     `... and 280 more; "offscope check" lists them all.` when there are more, and
-    `TODO.yaml has 1 error after this edit. Fix them now; …` on stderr, exit 2 - Claude Code shows
+    `TODO.yaml has 1 error after this edit. Fix it now; …` on stderr, exit 2 - Claude Code shows
     them to Claude. Warnings and a valid log: nothing.
   - Any other file: the nearest log from the file's directory. When it passes `check` (without the
     baseline; a log with errors is silent here), the `open` and `blocked` entries whose `files`
@@ -1037,7 +1042,7 @@ The npm package `offscope` is the CLI and the plugin at once:
 2. Take the lock of the log file (below).
 3. Read the file and run `check` on it, including the git baseline. Any error refuses the
    operation (exit 1): the errors are printed as `check` prints them, then
-   `offscope: TODO.yaml has 1 error; fix them first ("offscope check" lists them). Nothing was added.`
+   `offscope: TODO.yaml has 1 error; fix it first ("offscope check" lists it). Nothing was added.`
    Warnings do not refuse. (Without the baseline, a lowered `next_id` would let `add` reuse an id.)
 4. Compute the new text by editing the old one (minimal diff, below).
 5. Verify: the new text must parse to exactly the intended value – the old value plus the new entry
@@ -1219,3 +1224,6 @@ the reason.
 | 90 | R3-fix | No guard for an old Node in the hooks; the limit is documented. | Node 20.12 loads and runs the bundle; a guard in the bundle cannot help a Node that fails to load it, and a separate entry file would change the plugin's paths. |
 | 91 | R3-fix | The log skill's description starts with its condition instead of using the skill field `paths`. | The documentation does not say that `paths` hides a skill from the listing, and it would activate only once the log is touched – too late for noticing a finding. |
 | 92 | R3-fix | `prepublishOnly` refuses a changelog whose section for the version is missing or says "unreleased". | The changelog ships in the tarball and stays on the npm page of that version. |
+| 93 | TODO-15 | Messages that count errors agree the pronoun with the count (`1 error; fix it`), through one helper (`errorCount`). | Four messages said "1 error ... fix them". |
+| 94 | TODO-17 | The standard header separates its hints with ` \| ` instead of U+00B7; a new log is ASCII only. Existing logs keep their header. | Windows PowerShell 5.1 garbles the character, and a read-modify-write there double-encodes it; nothing checks the header. |
+| 95 | TODO-19 | The `SessionStart` text gains a fifth line when the project's `node_modules/offscope` has another version than the plugin's CLI; there is no check of the registry. | Decision 69 makes the session run the plugin's CLI while scripts and CI run the dependency; a file read finds the mismatch without network access (D7). |

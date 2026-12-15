@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/regoczy/offscope/main/schema/offscope.v1.schema.json
 # Out-of-scope findings log, managed by offscope.
-# Add: `offscope add` · Fixed: `offscope resolve <id>` · After hand edits: `offscope check`
+# Add: `offscope add` | Fixed: `offscope resolve <id>` | After hand edits: `offscope check`
 # There is no "done" status: resolving an entry deletes it (git history is the record).
 version: 1
 next_id: 21
@@ -81,32 +81,6 @@ todos:
       substituted in skill and command text, not only in hooks. Related to
       TODO-13 (same README section).
     logged: 2026-12-14
-  - id: TODO-15
-    title: Error-count messages say "1 error ... fix them"
-    type: improvement
-    status: open
-    severity: low
-    area: cli
-    files:
-      - src/core/hook.ts
-      - src/commands/hook.ts
-      - src/commands/read.ts
-      - src/commands/write.ts
-      - docs/spec.md
-    finding: >-
-      Four messages pluralize the count but not the pronoun that follows: the
-      session-start line ("has 1 error now; run "offscope check" and fix them"),
-      the hook's line after an edit ("has 1 error after this edit. Fix them
-      now"), and the refusals of the read and write commands ("has 1 error; fix
-      them first"). Reported by the pilot adoption (A1). The count itself is
-      right: the hook and "check" give the same number on the same file.
-    trigger: >-
-      The next change to any of these messages.
-    notes: >-
-      The spec quotes the hook's lines with "1 error ... Fix them", so it
-      changes with the code. One helper for the sentence would keep the four in
-      step.
-    logged: 2026-12-15
   - id: TODO-16
     title: add folds text at 80 columns whatever width the log's existing entries use
     type: improvement
@@ -131,91 +105,6 @@ todos:
       "Style of a new entry" fixes 80 today, so either way it is a decision for
       the spec's table. A user's formatter (prettier with proseWrap) may re-fold
       the text anyway.
-    logged: 2026-12-15
-  - id: TODO-17
-    title: The standard log header contains a non-ASCII character
-    type: improvement
-    status: open
-    severity: low
-    area: cli
-    files:
-      - src/core/template.ts
-      - TODO.yaml
-      - docs/spec.md
-    finding: >-
-      The third line of LOG_HEADER separates its three hints with U+00B7 (middle
-      dot). A log that was pure ASCII stops being so once it gets the header.
-      Windows PowerShell 5.1 shows the character garbled when the file is read
-      without an explicit encoding, and a read-modify-write round trip there
-      double-encodes it. Reported by the pilot adoption (A1); the header is the
-      only non-ASCII text offscope itself puts into a log.
-    trigger: >-
-      The next change to the header, or before the next release that documents
-      the header.
-    notes: >-
-      An ASCII separator (" | " or ";") avoids it. Existing logs keep their
-      header - nothing checks it - so the change only affects new logs; this
-      repository's own TODO.yaml and the header quoted in the spec and the
-      README change with it.
-    logged: 2026-12-15
-  - id: TODO-18
-    title: Nothing verifies next_id in the commit that converts an older log to version 1
-    type: improvement
-    status: open
-    severity: low
-    area: cli
-    files:
-      - src/core/baseline.ts
-      - docs/plans/2026-12-13-OFFSCOPE_MASTER_PLAN.md
-    finding: >-
-      readBase returns null when the version at HEAD is not a version 1 log, so
-      the baseline rule is skipped for the conversion commit, and the other
-      rules compare next_id only with the ids still in the file. A next_id set
-      too low - below an id that was deleted before the adoption - passes
-      "check" and then becomes the baseline; "add" would later hand out an id
-      that was used before. The rollout checklist takes N from the old header
-      comment and has no step that checks it against the ids git history has
-      seen. Reported by the pilot adoption (A1).
-    trigger: >-
-      Before A2 if its log ever had entries; otherwise a public conversion guide
-      or a "migrate" command.
-    notes: >-
-      Cheapest fix: a checklist line - "offscope history" reads a log from
-      before offscope leniently (decision 52), so the highest id it lists, and
-      the highest id in the file, bound next_id from below. A tool-side variant:
-      when the base is not a version 1 log, read the highest id-shaped value
-      from its text and warn when next_id is not above it. D11 keeps a migrator
-      out of scope, and the template project's log is empty, so this may well
-      stay a documentation line.
-    logged: 2026-12-15
-  - id: TODO-19
-    title: The plugin's CLI and the project's offscope dependency can differ in version without notice
-    type: improvement
-    status: open
-    severity: medium
-    area: plugin
-    files:
-      - src/core/hook.ts
-      - src/commands/hook.ts
-      - README.md
-    finding: >-
-      The session-start text tells the session to run the plugin's own bundled
-      CLI (decision 69), whose version is whatever the plugin cache holds; the
-      project's scripts and CI run the dev dependency. In the pilot adoption
-      (A1) the installed plugin was 0.1.0 while the project depended on 0.1.1,
-      and nothing said so. Two versions then write and check the same log: a
-      rule or a writing style that changed between them gives a session results
-      that CI does not reproduce. The README does not say that an installed
-      plugin needs its own update after a release.
-    trigger: >-
-      PF1 or PF2 (plugin-first onboarding), where the plugin's CLI becomes the
-      main way in.
-    notes: >-
-      Options: at session start, read the version of node_modules/offscope next
-      to the log (a file read, no network) and add one line when it differs from
-      the plugin's; and a README sentence on "claude plugin update". Verify in
-      the Claude Code plugin docs how and when an installed plugin is updated.
-      Related to TODO-14.
     logged: 2026-12-15
   - id: TODO-20
     title: The placeholder pre-release 0.0.0-stage is still in the npm version list

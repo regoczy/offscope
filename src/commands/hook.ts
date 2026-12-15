@@ -15,6 +15,7 @@ import {
   cliCommand,
   looksLikeOffscopeLog,
   noticeKey,
+  packageVersion,
   parseHookInput,
   relatedNotice,
   sessionStartText,
@@ -23,11 +24,13 @@ import type { HookInput, NoticeEntry } from '../core/hook';
 import { matchFiles } from '../core/match';
 import { LOG_FILE_NAME } from '../core/model';
 import type { LogFile } from '../core/model';
+import { errorCount } from '../core/text';
 import { directoryNames, exactCaseExists, fileSystemSpelling, findLogFile } from '../io/discover';
 import { decodeUtf8, readLogFile } from '../io/files';
 import { readBaseVersion } from '../io/git';
 import { fileKey, preparePrivateDirectory, userDirectory } from '../io/userdir';
-import { describeCounts, plural } from '../render/text';
+import { describeCounts } from '../render/text';
+import { VERSION } from '../version';
 import { formatDiagnostic } from './check';
 import type { CommandContext } from './context';
 import { displayPath, queryPath } from './paths';
@@ -118,8 +121,31 @@ function sessionStart(ctx: CommandContext, input: HookInput & { event: 'SessionS
       command: cliCommand(ctx.script ?? 'offscope'),
       errors: result.errors,
       counts: result.counts === null ? null : describeCounts(result.counts),
+      version: VERSION,
+      dependency: projectDependency(input.cwd, dirname(log.file)),
     })}\n`,
   );
+}
+
+/**
+ * The offscope package the project itself installs, as Node resolves it from the log's directory:
+ * the nearest `node_modules/offscope/package.json` upwards. A file read, no network (TODO-19).
+ */
+function projectDependency(cwd: string, from: string): { path: string; version: string } | null {
+  for (let dir = from; ; dir = dirname(dir)) {
+    const pkg = join(dir, 'node_modules', 'offscope');
+    let text: string | null = null;
+    try {
+      text = readFileSync(join(pkg, 'package.json'), 'utf8');
+    } catch {
+      // Not installed here; look further up.
+    }
+    if (text !== null) {
+      const version = packageVersion(text);
+      return version === null ? null : { path: displayPath(cwd, pkg), version };
+    }
+    if (dirname(dir) === dir) return null;
+  }
 }
 
 async function postToolUse(
@@ -198,8 +224,9 @@ async function checkEditedLog(ctx: CommandContext, cwd: string, file: string): P
   if (errors.length > HOOK_LIST_LIMIT) {
     ctx.err(`... and ${errors.length - HOOK_LIST_LIMIT} more; "offscope check" lists them all.\n`);
   }
+  const { errors: count, them } = errorCount(result.errors);
   ctx.err(
-    `${shown} has ${plural(result.errors, 'error')} after this edit. Fix them now; "offscope check" lists them again. Entries are added with "offscope add" and deleted with "offscope resolve", not by hand.\n`,
+    `${shown} has ${count} after this edit. Fix ${them} now; "offscope check" lists ${them} again. Entries are added with "offscope add" and deleted with "offscope resolve", not by hand.\n`,
   );
   return 2;
 }

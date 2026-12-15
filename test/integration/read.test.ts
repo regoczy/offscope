@@ -159,7 +159,7 @@ TODO-5  improvement  low       wontfix  web   Legacy menu stays
     expect(result.stdout).toBe('');
     expect(result.stderr).toContain('[entry-invalid-field]');
     expect(result.stderr).toMatch(
-      /offscope: TODO\.yaml has 1 error; fix them first \("offscope check" lists them\)\.\n$/,
+      /offscope: TODO\.yaml has 1 error; fix it first \("offscope check" lists it\)\.\n$/,
     );
   });
 });

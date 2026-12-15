@@ -10,6 +10,7 @@ import type { CheckResult } from '../core/check';
 import { latestDate, localDate } from '../core/dates';
 import { parseLog } from '../core/document';
 import type { PathSegment } from '../core/document';
+import { errorCount } from '../core/text';
 import { exactCaseExists } from '../io/discover';
 import { RefusedError } from '../io/errors';
 import { readLogFile, replaceFile } from '../io/files';
@@ -17,7 +18,7 @@ import type { FileContent } from '../io/files';
 import { readBaseVersion } from '../io/git';
 import { withLock } from '../io/lock';
 import { LayoutError } from '../write/layout';
-import { formatDiagnostic, plural } from './check';
+import { formatDiagnostic } from './check';
 import type { CommandContext } from './context';
 import { displayPath, locateLogFile } from './paths';
 
@@ -109,8 +110,9 @@ export async function editLog<P extends PlannedEdit>(
       for (const d of current.diagnostics) {
         if (d.severity === 'error') ctx.err(formatDiagnostic(shown, d));
       }
+      const { errors: count, them } = errorCount(current.errors);
       throw new RefusedError(
-        `${shown} has ${plural(current.errors, 'error')}; fix them first ("offscope check" lists them). Nothing was ${verb}.`,
+        `${shown} has ${count}; fix ${them} first ("offscope check" lists ${them}). Nothing was ${verb}.`,
       );
     }
     const { text } = content;

@@ -5,7 +5,7 @@ import { SCHEMA_URL } from './schema';
 export const LOG_HEADER = [
   `# yaml-language-server: $schema=${SCHEMA_URL}`,
   '# Out-of-scope findings log, managed by offscope.',
-  '# Add: `offscope add` · Fixed: `offscope resolve <id>` · After hand edits: `offscope check`',
+  '# Add: `offscope add` | Fixed: `offscope resolve <id>` | After hand edits: `offscope check`',
   '# There is no "done" status: resolving an entry deletes it (git history is the record).',
 ];
 

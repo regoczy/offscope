@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { isCalendarDate, latestDate, localDate } from '../../src/core/dates';
 import { sanitize, show } from '../../src/core/diagnostics';
 import { pathSyntaxProblem, suggestPath } from '../../src/core/paths';
-import { closest } from '../../src/core/text';
+import { closest, errorCount } from '../../src/core/text';
 
 describe('pathSyntaxProblem', () => {
   it.each(['a', 'src/app/x.ts', 'src/[id].ts', '.github/workflows', 'a b/c d.txt', 'ü/ö.ts'])(
@@ -79,6 +79,13 @@ describe('closest', () => {
 
   it.each(['x', 'ab', 'priority', 'tags'])('has no suggestion for %s', (word) => {
     expect(closest(word, fields)).toBeNull();
+  });
+});
+
+describe('errorCount', () => {
+  it('agrees the pronoun with the count', () => {
+    expect(errorCount(1)).toEqual({ errors: '1 error', them: 'it' });
+    expect(errorCount(2)).toEqual({ errors: '2 errors', them: 'them' });
   });
 });
 

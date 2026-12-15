@@ -724,7 +724,11 @@ gate and commit conventions. Checklist:
 1. Add `offscope` as a dev dependency and point `todo:check` at `offscope check`.
 2. Convert the log by hand (D11): replace the leading comment block with the standard header that
    `offscope init` writes; add `version: 1` and `next_id: N`, taking N from the old
-   `# Next unused id: TODO-N` line; add a `type` to every entry by reading its finding. Change
+   `# Next unused id: TODO-N` line, and verify N before committing: it must be greater than every
+   id `offscope history` lists (it reads the pre-offscope log leniently, decision 52) and every id
+   in the file. Nothing else checks it – `check` skips the baseline when the version at `HEAD` is
+   not a v1 log, and a too-low N becomes the baseline, after which `add` reuses an old id
+   (TODO-18). Add a `type` to every entry by reading its finding. Change
    nothing else in the entries – the git diff must show only these lines. Move project-specific
    hints from the old header (for example which `area` labels the project uses) into `CLAUDE.md`.
    Run `offscope check` and fix what it reports, including stale paths.
