@@ -293,6 +293,8 @@ Node 22 or later.
 ```sh
 npm install
 npm run gate   # typecheck, lint, format check, build, tests (with the package smoke tests), self-check
+npm run todo:view   # open this repository's own TODO.yaml as an HTML page (after a build)
+npm run todo:md     # print it as Markdown (after a build)
 ```
 
 Releases: [CHANGELOG.md](https://github.com/regoczy/offscope/blob/main/CHANGELOG.md).

@@ -49,6 +49,8 @@
     "format:check": "prettier --check .",
     "typecheck": "tsc --noEmit",
     "selfcheck": "node dist/offscope.mjs check --strict",
+    "todo:view": "node dist/offscope.mjs view",
+    "todo:md": "node dist/offscope.mjs render --format md",
     "gate": "npm run typecheck && npm run lint && npm run format:check && npm run build && npm run test && npm run selfcheck",
     "prepack": "npm run build",
     "prepublishOnly": "node scripts/check-changelog.mjs"
