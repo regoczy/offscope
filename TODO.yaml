@@ -106,22 +106,3 @@ todos:
       the spec's table. A user's formatter (prettier with proseWrap) may re-fold
       the text anyway.
     logged: 2026-12-15
-  - id: TODO-20
-    title: The placeholder pre-release 0.0.0-stage is still in the npm version list
-    type: improvement
-    status: open
-    severity: low
-    area: release
-    files: []
-    finding: >-
-      "npm view offscope versions" lists 0.0.0-stage next to 0.1.0 and 0.1.1
-      (checked on 2026-12-15). It is not behind a dist-tag, so nobody gets it by
-      default, but it shows on the package's versions tab and can be installed
-      by its exact version. Reported by the pilot adoption (A1).
-    trigger: >-
-      Before the 0.2.0 release.
-    notes: >-
-      A registry action by the package owner, not a change in the repository:
-      "npm deprecate" with a short message, or "npm unpublish" of that one
-      version if the registry's policy still allows it.
-    logged: 2026-12-15
